@@ -55,11 +55,26 @@ fn the_drawn_size_follows_the_render_scale() {
     assert_eq!(scaled((100, 100), 2.0), (100, 100));
 }
 
+/// It starts at its least scale, and climbs from there a step at a time while well under the
+/// budget.
+#[test]
+fn the_dynamic_resolution_starts_at_its_least() {
+    let mut d = DynamicResolution::new(8.0);
+    assert_eq!(d.scale(), d.min_scale);
+    let mut last = d.scale();
+    for _ in 0..200 {
+        let s = d.observe(1.0);
+        assert!(s - last <= d.step + 1e-4, "{last} -> {s}");
+        last = s;
+    }
+    assert_eq!(d.scale(), d.max_scale);
+}
+
 /// Over the budget the scale drops at once, in steps, and waits for the new size's timings;
 /// well under it the scale climbs back a step at a time; it never leaves its range.
 #[test]
 fn the_dynamic_resolution_holds_its_budget() {
-    let mut d = DynamicResolution::new(8.0);
+    let mut d = DynamicResolution::new(8.0).at(1.0);
     assert_eq!(d.scale(), 1.0);
     // Twice the budget: down by about the square root of two.
     let s = d.observe(16.0);
@@ -83,6 +98,55 @@ fn the_dynamic_resolution_holds_its_budget() {
     assert_eq!(d.scale(), d.max_scale);
     // Unknown timings change nothing.
     assert_eq!(d.observe(0.0), d.max_scale);
+}
+
+/// A new place starts the scale at its least again, whatever the last place's timings were, and
+/// holds it there while the place's first timings come in; restarted every frame (portal space)
+/// it never climbs.
+#[test]
+fn a_new_place_restarts_the_dynamic_resolution_at_its_least() {
+    let mut d = DynamicResolution::new(8.0);
+    for _ in 0..200 {
+        d.observe(1.0);
+    }
+    assert_eq!(d.scale(), d.max_scale);
+    d.restart();
+    assert_eq!(d.scale(), d.min_scale);
+    for _ in 0..d.settle {
+        assert_eq!(
+            d.observe(1.0),
+            d.min_scale,
+            "held while the first timings come in"
+        );
+    }
+    assert!(d.observe(1.0) > d.min_scale, "then it climbs");
+    for _ in 0..200 {
+        d.restart();
+        assert_eq!(
+            d.observe(1.0),
+            d.min_scale,
+            "held at its least while restarted"
+        );
+    }
+}
+
+/// With Safe Arrival a new place restarts the scale at its least; without it the scale starts at
+/// the whole and a new place changes nothing.
+#[test]
+fn safe_arrival_restarts_on_a_new_place_and_without_it_nothing_does() {
+    let mut on = DynamicResolution::new(8.0);
+    assert!(on.safe_arrival);
+    for _ in 0..200 {
+        on.observe(1.0);
+    }
+    on.arrive();
+    assert_eq!(on.scale(), on.min_scale);
+
+    let mut off = DynamicResolution::new(8.0).without_safe_arrival();
+    assert!(!off.safe_arrival);
+    assert_eq!(off.scale(), off.max_scale);
+    off.arrive();
+    assert_eq!(off.scale(), off.max_scale);
 }
 
 /// A scale whose command buffer ends in an error turns MetalFX off for good, even after later

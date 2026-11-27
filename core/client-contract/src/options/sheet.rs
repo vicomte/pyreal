@@ -911,6 +911,7 @@ const CLIENT: [Heading; 9] = [
                     Int(super::dynamic_resolution::DEFAULT),
                 ),
             ),
+            fidelity_box(11, Impact::None),
             fidelity_box(4, Impact::Low),
         ],
     },

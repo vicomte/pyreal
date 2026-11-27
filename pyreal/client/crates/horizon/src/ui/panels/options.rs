@@ -2004,13 +2004,15 @@ fn sheet_lines(page: PageId, state: &GameState) -> Vec<(usize, Line)> {
 }
 
 /// Whether the page leaves `row` out: another box's choice makes the effect mean nothing, or the
-/// render scale is not Dynamic, whose frame rate it is.
+/// render scale is not Dynamic, whose frame rate or Safe Arrival it is.
 fn effect_left_out(row: &Row, state: &GameState) -> bool {
     let dynamic = i32::try_from(pyreal_client_contract::options::render_scale::DYNAMIC)
         .ok()
         .map(PrefValue::Int);
-    let unasked = row.preference() == Some(names::fidelity::DYNAMIC_RESOLUTION)
-        && store::inq_value(names::fidelity::RENDER_SCALE) != dynamic;
+    let unasked = matches!(
+        row.preference(),
+        Some(names::fidelity::DYNAMIC_RESOLUTION | names::fidelity::SAFE_ARRIVAL)
+    ) && store::inq_value(names::fidelity::RENDER_SCALE) != dynamic;
     unasked
         || effect_box(row)
             .and_then(|name| effect_blocked(name, state))

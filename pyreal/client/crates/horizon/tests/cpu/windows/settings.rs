@@ -163,11 +163,12 @@ fn god_rays_start_low_and_are_on_the_page() {
     assert!(on_the_page(&mut h, &state, rays));
 }
 
-/// Render Scale starts at Dynamic and is on the page; the Dynamic Resolution Frame Rate shows only
-/// while it is Dynamic; and Anti-Aliasing stays on the page at every scale.
+/// Render Scale starts at Dynamic and is on the page; the Dynamic Resolution Frame Rate and Safe
+/// Arrival show only while it is Dynamic; and Anti-Aliasing stays on the page at every scale.
 #[test]
 fn render_scale_shows_its_frame_rate_only_while_dynamic_and_keeps_anti_aliasing() {
     use pyreal_client_contract::options::dynamic_resolution;
+    let safe_arrival = caption(names::SAFE_ARRIVAL);
     let (mut h, state) = client_page(READY);
     assert_eq!(
         store::inq_value(names::RENDER_SCALE),
@@ -175,6 +176,7 @@ fn render_scale_shows_its_frame_rate_only_while_dynamic_and_keeps_anti_aliasing(
     );
     assert!(on_the_page(&mut h, &state, fidelity::SCALE_CAPTION));
     assert!(on_the_page(&mut h, &state, dynamic_resolution::CAPTION));
+    assert!(on_the_page(&mut h, &state, safe_arrival));
     for share in [50, 100] {
         store::set_value(names::RENDER_SCALE, PrefValue::Int(share));
         h.frame(&state);
@@ -182,6 +184,7 @@ fn render_scale_shows_its_frame_rate_only_while_dynamic_and_keeps_anti_aliasing(
             !on_the_page(&mut h, &state, dynamic_resolution::CAPTION),
             "{share}"
         );
+        assert!(!on_the_page(&mut h, &state, safe_arrival), "{share}");
         assert!(
             on_the_page(&mut h, &state, caption(names::NO_ANTI_ALIASING)),
             "{share}"
@@ -392,8 +395,9 @@ fn an_effect_s_note_shows_only_over_the_part_of_its_row_the_list_shows() {
         active: true,
         failed: None,
     });
-    // The last effect's box: far enough down the page to scroll back under its foot.
-    let o = &fidelity::OPTIONS[fidelity::OPTIONS.len() - 1];
+    // High-Res Textures, the last effect's box on the page: far enough down to scroll back under
+    // its foot.
+    let o = fidelity::find(names::NO_HIGH_RES_TEXTURES).expect("the High-Res Textures box");
     assert!(show(&mut h, &state, o.caption), "the last effect's box");
     let page = &h.ui.windows.options_page;
     let list = page.control("list").expect("the page's list");

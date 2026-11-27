@@ -62,6 +62,9 @@ pub struct Settings {
     pub render_scale: Option<f32>,
     /// The frame rate a dynamic scale holds.
     pub frame_rate: u32,
+    /// Safe Arrival: a dynamic scale starts at its least in each new place and through portal
+    /// space, and climbs as the frames allow.
+    pub safe_arrival: bool,
     pub vsync: bool,
     pub reach: Reach,
     pub weather: bool,
@@ -177,6 +180,7 @@ impl Settings {
             cover,
             render_scale,
             frame_rate,
+            safe_arrival: on(F::SafeArrival),
             vsync: on(F::VSync),
             reach: Reach { radius, far },
         }
@@ -212,11 +216,16 @@ impl Settings {
             None => {
                 r.render_scale = 1.0;
                 let budget = 900.0 / f64::from(self.frame_rate);
-                let same = r
-                    .dynamic
-                    .is_some_and(|d| (d.budget_ms - budget).abs() < 1e-6);
+                let same = r.dynamic.is_some_and(|d| {
+                    (d.budget_ms - budget).abs() < 1e-6 && d.safe_arrival == self.safe_arrival
+                });
                 if !same {
-                    r.dynamic = Some(pyreal_engine::temporal::DynamicResolution::new(budget));
+                    let d = pyreal_engine::temporal::DynamicResolution::new(budget);
+                    r.dynamic = Some(if self.safe_arrival {
+                        d
+                    } else {
+                        d.without_safe_arrival()
+                    });
                 }
             }
         }
@@ -281,6 +290,17 @@ mod tests {
         assert!(Settings::from_preferences(&p).high_res);
         assert!(p.set_named(F::NoHighResTextures.name(), &PrefValue::Bool(true)));
         assert!(!Settings::from_preferences(&p).high_res);
+    }
+
+    /// Safe Arrival starts on in a profile that names nothing, and its box off turns it off.
+    #[test]
+    fn safe_arrival_starts_on_and_the_box_turns_it_off() {
+        let mut p = RenderPreferences::from_preferences(
+            &pyreal_client_runtime::config::Preferences::parse(""),
+        );
+        assert!(Settings::from_preferences(&p).safe_arrival);
+        assert!(p.set_named(F::SafeArrival.name(), &PrefValue::Bool(false)));
+        assert!(!Settings::from_preferences(&p).safe_arrival);
     }
 
     /// Each landscape draw distance the menu offers is the far terrain's reach, Horizon's the

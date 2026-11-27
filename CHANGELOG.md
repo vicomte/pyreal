@@ -7,6 +7,10 @@ and the versions follow [Semantic Versioning](https://semver.org/). While the ve
 
 ## [Unreleased]
 
+### Added
+
+- Safe Arrival, on the Graphics page under Target Frame Rate, draws the world at half resolution when you log in, use a portal or recall, and sharpens it over a second or two as your graphics card keeps up. It stays at half resolution through portal space. It is on unless you turn it off, and its row appears only while Render Scale is Dynamic. Without it, a crowded place drawn at full resolution from its first frame could take a weaker card, such as one built into a laptop, long enough that Windows reset the card and the game closed.
+
 ## [0.3.0] - 2026-11-24
 
 ### Added

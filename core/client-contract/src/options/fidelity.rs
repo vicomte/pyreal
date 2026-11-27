@@ -30,7 +30,9 @@
 //!
 //! Two menus follow the switches: the Render Scale, the share of the frame's pixels the better
 //! lighting draws the world at, or Dynamic, and the frame rate a Dynamic render scale holds
-//! ([`super::dynamic_resolution`]). A picture drawn at fewer pixels is rebuilt at the frame's size
+//! ([`super::dynamic_resolution`]). A box shown with the frame rate, Safe Arrival, starts a
+//! Dynamic render scale at its least in each new place, and through portal space, to climb as the
+//! frames allow. A picture drawn at fewer pixels is rebuilt at the frame's size
 //! from the frames before it: by MetalFX on macOS, by the better lighting's own anti-aliasing
 //! elsewhere.
 //!
@@ -74,8 +76,8 @@ pub struct FidelityOption {
     pub on_by_default: bool,
 }
 
-/// The eleven boxes.
-pub const OPTIONS: [FidelityOption; 11] = [
+/// The twelve boxes.
+pub const OPTIONS: [FidelityOption; 12] = [
     FidelityOption {
         name: fidelity::SHADOWS,
         caption: "Sun Shadows",
@@ -170,6 +172,19 @@ pub const OPTIONS: [FidelityOption; 11] = [
         needs: Needs::Nothing,
         inverted: true,
         on_by_default: false,
+    },
+    FidelityOption {
+        name: fidelity::SAFE_ARRIVAL,
+        caption: "Safe Arrival",
+        note: "When you log in, use a portal or recall, the world is first drawn at half \
+               resolution and sharpens over a second or two as your graphics card shows it can \
+               keep up. On a weaker card, such as one built into a laptop, a crowded place drawn \
+               at full resolution straight away can take long enough that Windows resets the \
+               card and the game closes. Turn it off to see each new place at full resolution \
+               from its first frame. This row appears only while Render Scale is Dynamic.",
+        needs: Needs::Nothing,
+        inverted: false,
+        on_by_default: true,
     },
 ];
 
@@ -331,6 +346,7 @@ pub const LEFT_TO_THE_PLAYER: &[&str] = &[
     fidelity::VSYNC,
     fidelity::HDR,
     fidelity::NO_FLAME_FLICKER,
+    fidelity::SAFE_ARRIVAL,
     fidelity::FOG_DENSITY,
     fidelity::GRASS_HEIGHT,
     super::names::GROUND_COLORING,

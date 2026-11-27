@@ -121,6 +121,13 @@ pub fn scaled(output: (u32, u32), scale: f32) -> (u32, u32) {
 /// A render scale chosen each frame to hold a GPU frame budget: the frame's GPU time (its passes'
 /// span) eased, and the scale moved by the square root of budget over time (time goes with the
 /// pixels), in steps, waiting some frames after each change for the new size's timings.
+///
+/// With Safe Arrival (`Fidelity.SafeArrival`, on unless turned off) it starts at its least scale
+/// and climbs, and starts there again whenever a new place is shown and while portal space is
+/// ([`Self::arrive`]): the first frame of a place is drawn before any of its timings are known, and
+/// at the whole scale one frame of a room full of haze took a laptop's integrated GPU past the two
+/// seconds after which Windows resets it. Without it, it starts at the whole scale and a new place
+/// changes nothing.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DynamicResolution {
     /// The GPU time a frame may take, ms (8.3 for 120 frames a second).
@@ -131,13 +138,16 @@ pub struct DynamicResolution {
     pub step: f32,
     /// Frames to wait after a change.
     pub settle: u32,
+    /// Whether a new place starts it at its least again ([`Self::arrive`]).
+    pub safe_arrival: bool,
     scale: f32,
     eased: Option<f64>,
     wait: u32,
 }
 
 impl DynamicResolution {
-    /// A controller holding `budget_ms`, between half and full scale, starting at full.
+    /// A controller holding `budget_ms`, between half and full scale, with Safe Arrival: starting
+    /// at half.
     #[must_use]
     pub fn new(budget_ms: f64) -> Self {
         Self {
@@ -146,9 +156,42 @@ impl DynamicResolution {
             max_scale: 1.0,
             step: 0.05,
             settle: 8,
-            scale: 1.0,
+            safe_arrival: true,
+            scale: 0.5,
             eased: None,
             wait: 0,
+        }
+    }
+
+    /// The controller without Safe Arrival: starting at the whole scale, and a new place changing
+    /// nothing.
+    #[must_use]
+    pub fn without_safe_arrival(mut self) -> Self {
+        self.safe_arrival = false;
+        self.at(self.max_scale)
+    }
+
+    /// The controller starting at `scale` (kept in its range) in place of its least.
+    #[must_use]
+    pub fn at(mut self, scale: f32) -> Self {
+        self.scale = scale.clamp(self.min_scale, self.max_scale);
+        self
+    }
+
+    /// Back to the least scale, its timings forgotten, and held there while the next frames'
+    /// timings come in (as after any change) before it climbs: for a new place, whose cost the
+    /// last place's timings say nothing of.
+    pub fn restart(&mut self) {
+        self.scale = self.min_scale;
+        self.eased = None;
+        self.wait = self.settle;
+    }
+
+    /// A new place is shown, or portal space is: with Safe Arrival, [`Self::restart`]; without it,
+    /// nothing.
+    pub fn arrive(&mut self) {
+        if self.safe_arrival {
+            self.restart();
         }
     }
 

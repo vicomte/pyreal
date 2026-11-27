@@ -1871,6 +1871,15 @@ impl SceneRenderer {
         let back = self.back_buffer();
         let view = back.create_view(&Default::default());
         let portal = self.portal_frame();
+        // Portal space's frames are cheap and say nothing of the place behind it: while it shows,
+        // the render scale is held at its least, so the place's first frames are drawn there and
+        // measured before it climbs (one frame of a room full of haze, drawn at the whole scale,
+        // took a laptop's integrated GPU past the two seconds after which Windows resets it).
+        if portal.is_some() {
+            if let Some(d) = self.engine.renderer.dynamic.as_mut() {
+                d.arrive();
+            }
+        }
         self.world_drawn_last = self.frame.is_some();
         match self.frame.take() {
             Some((camera, light)) => {

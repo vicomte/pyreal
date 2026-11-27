@@ -352,6 +352,13 @@ impl Bridge {
                 stream.stats.full_load_ms
             );
         }
+        // A new place is shown: the render scale climbs to it from the least again, never drawing
+        // its first frame at a scale chosen for the last place (or for portal space).
+        if !stream.jumping() && (was_jumping || changed.loaded) {
+            if let Some(d) = engine.renderer.dynamic.as_mut() {
+                d.arrive();
+            }
+        }
         if changed.loaded && !stream.jumping() {
             tracing::info!(
                 "the engine loaded {} blocks round {:#06X} in {:.0} ms",

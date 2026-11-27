@@ -127,6 +127,10 @@ pub mod fidelity {
     /// `Fidelity.NoHighResTextures`: a picture with a high-res level in `client_highres.dat` is
     /// drawn at its original level, from the next start.
     pub const NO_HIGH_RES_TEXTURES: &str = "Fidelity.NoHighResTextures";
+    /// `Fidelity.SafeArrival`: while the render scale is Dynamic, it starts at its least on
+    /// arriving in a place (and holds there through portal space), then climbs as the frames
+    /// allow, so a place's first frames are never drawn at the whole scale.
+    pub const SAFE_ARRIVAL: &str = "Fidelity.SafeArrival";
     /// `Fidelity.LightDrawDistance`: how far the lamps light the world and show their glow, a
     /// share of the distance they reach with nothing changed, percent.
     pub const LIGHT_DRAW_DISTANCE: &str = "Fidelity.LightDrawDistance";
@@ -188,6 +192,7 @@ pub mod fidelity {
         NO_FLAME_FLICKER,
         NO_SILK_COBWEBS,
         NO_HIGH_RES_TEXTURES,
+        SAFE_ARRIVAL,
         LIGHT_DRAW_DISTANCE,
         SHADOW_DISTANCE,
         FOG_DENSITY,

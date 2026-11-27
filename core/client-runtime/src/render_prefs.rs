@@ -258,6 +258,8 @@ pub enum FidelityFeature {
     NoSilkCobwebs,
     /// `Fidelity.NoHighResTextures`.
     NoHighResTextures,
+    /// `Fidelity.SafeArrival`.
+    SafeArrival,
     /// `Fidelity.LightDrawDistance`.
     LightDrawDistance,
     /// `Fidelity.ShadowDistance`.
@@ -280,7 +282,7 @@ pub enum FidelityFeature {
 
 impl FidelityFeature {
     /// Every option, in the order the names list them.
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::Shadows,
         Self::GlobalIllumination,
         Self::AmbientOcclusion,
@@ -296,6 +298,7 @@ impl FidelityFeature {
         Self::NoFlameFlicker,
         Self::NoSilkCobwebs,
         Self::NoHighResTextures,
+        Self::SafeArrival,
         Self::LightDrawDistance,
         Self::ShadowDistance,
         Self::FogDensity,
@@ -326,6 +329,7 @@ impl FidelityFeature {
             Self::NoFlameFlicker => fidelity::NO_FLAME_FLICKER,
             Self::NoSilkCobwebs => fidelity::NO_SILK_COBWEBS,
             Self::NoHighResTextures => fidelity::NO_HIGH_RES_TEXTURES,
+            Self::SafeArrival => fidelity::SAFE_ARRIVAL,
             Self::LightDrawDistance => fidelity::LIGHT_DRAW_DISTANCE,
             Self::ShadowDistance => fidelity::SHADOW_DISTANCE,
             Self::FogDensity => fidelity::FOG_DENSITY,
@@ -357,7 +361,8 @@ impl FidelityFeature {
             | Self::Hdr
             | Self::NoFlameFlicker
             | Self::NoSilkCobwebs
-            | Self::NoHighResTextures => 1,
+            | Self::NoHighResTextures
+            | Self::SafeArrival => 1,
             Self::LightDrawDistance => pyreal_client_contract::options::light_distance::MOST,
             Self::ShadowDistance => pyreal_client_contract::options::shadow_distance::MOST,
             Self::FogDensity => pyreal_client_contract::options::fog_density::MOST,
@@ -706,6 +711,7 @@ mod tests {
                     | FidelityFeature::Weather
                     | FidelityFeature::VSync
                     | FidelityFeature::LandscapeSmoothing
+                    | FidelityFeature::SafeArrival
             );
             let at = if f == FidelityFeature::DepthMapping {
                 2

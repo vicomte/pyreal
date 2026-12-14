@@ -390,7 +390,8 @@ pub fn classify(name: &str, version: &str) -> Result<Asset, String> {
     if INDEX_FILES.contains(&name) {
         return Ok(Asset::Index);
     }
-    for triple in targets::PYREAL_TRIPLES {
+    // A local build's folder holds a local-only target's file (an Intel Mac's), indexed alike.
+    for triple in targets::PYREAL_TRIPLES.iter().chain(targets::PYREAL_LOCAL_TRIPLES) {
         let t = targets::find(triple)?;
         let file = release_file_name(t, version);
         if name == file {

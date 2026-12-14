@@ -16,6 +16,7 @@ fn target(triple: &str) -> Target {
 const WINDOWS: &str = "x86_64-pc-windows-msvc";
 const LINUX: &str = "x86_64-unknown-linux-gnu";
 const MAC_ARM: &str = "aarch64-apple-darwin";
+const MAC_INTEL: &str = "x86_64-apple-darwin";
 const V: &str = "0.2.0";
 
 /// Each platform's release file is named for the version and the platform, and the folder's
@@ -346,8 +347,12 @@ fn dereth_builds_natively_and_names_what_is_missing() {
     assert!(e.contains("rustup target add"), "{e}");
     assert!(targets::find_pyreal("aarch64-unknown-linux-gnu").is_err());
     assert!(
-        targets::find_pyreal("x86_64-apple-darwin").is_err(),
-        "Intel Macs are no longer released for"
+        targets::plan_pyreal(target(MAC_INTEL), &host(Os::Mac)).is_ok(),
+        "an Intel Mac builds on any Mac, on request"
+    );
+    assert!(
+        !targets::PYREAL_TRIPLES.contains(&MAC_INTEL),
+        "Intel Macs are built locally, not released for"
     );
 }
 

@@ -40,6 +40,8 @@ BASE_PACK = "target/base-pack/base-pack.dat"
 ICON_STAGE = "target/build-py-icon"
 # Dropbox on macOS File Provider skips anything carrying this attribute.
 DROPBOX_IGNORE = "com.apple.fileprovider.ignore#P"
+# The Rust target `--intel` builds for (rustup target add x86_64-apple-darwin).
+INTEL_TARGET = "x86_64-apple-darwin"
 # The bundle's identifier, which the check reads back.
 BUNDLE_ID = "com.jacobjohnston.Pyreal"
 # Notarisation and imported certificates are for a release workflow; a local build does neither.
@@ -233,19 +235,24 @@ def build_base_pack(env):
         raise Failed("the pinned base pack did not build")
 
 
-def build_client(out, cfg, env, allow_dirty):
+def build_client(out, cfg, env, allow_dirty, target=None):
     build_base_pack(env)
     strike_emblem(cfg, env)
     stage = ROOT / STAGE / "pyreal"
-    package("pyreal", stage, cfg, env, allow_dirty,
-            ["--base-pack", str(ROOT / BASE_PACK), "--rynth-unported"])
+    extra = ["--base-pack", str(ROOT / BASE_PACK), "--rynth-unported"]
+    if target:
+        extra += ["--target", target]
+    package("pyreal", stage, cfg, env, allow_dirty, extra)
     apps = [p for p in unpack_outputs(stage, out) if p.suffix == ".app"]
     if not apps:
         raise Failed(f"no .app among the archives in {stage}")
     app = apps[0]
     print(f"\nBuilt: {app}")
     verify(app, cfg, env)
-    if cfg["applications_dir"]:
+    if target:
+        print(f"Not installed into {cfg['applications_dir'] or 'any folder'}: built for {target}, "
+              "copy it to that Mac")
+    elif cfg["applications_dir"]:
         install(app, cfg["applications_dir"])
 
 
@@ -287,6 +294,8 @@ def main():
     parser.add_argument("--check", action="store_true", help="check only, build nothing")
     parser.add_argument("--allow-dirty", action="store_true", help="build uncommitted changes too")
     parser.add_argument("--on-battery", action="store_true", help="build on battery too")
+    parser.add_argument("--intel", action="store_true",
+                        help=f"build for an Intel Mac ({INTEL_TARGET}), into its own folder")
     args = parser.parse_args()
 
     cfg = load_config()
@@ -297,12 +306,14 @@ def main():
         raise Failed("cannot build yet:\n  " + "\n  ".join(problems))
     commit = run(["git", "rev-parse", "--short=8", "HEAD"], env).strip()
     out = cfg["out_dir"] / commit
+    if args.intel:
+        out = out.with_name(f"{commit}-intel")
     # The app's performance panel shows this same hash (pyreal/client/build_hash.rs).
     env["PYREAL_BUILD_HASH"] = commit
     if cfg["report_url"]:
         env["PYREAL_BUILD_REPORT_URL"] = cfg["report_url"]
     keep_out_of_dropbox([ROOT / d for d in BUILD_DIRS] + [cfg["out_dir"]])
-    print(f"Ready: commit {commit}, signing with {cfg['identity']}, outputs to {out}")
+    print(f"Ready: commit {commit}{' for an Intel Mac' if args.intel else ''}, signing with {cfg['identity']}, outputs to {out}")
     print(f"Bug reports: {'sent to ' + cfg['report_url'] if cfg['report_url'] else 'not sent, no report_url'}")
     if args.check:
         return
@@ -311,7 +322,7 @@ def main():
                      "(or set PYREAL_ON_BATTERY=1) to build anyway")
     held = machine_lock(env)  # let go when build.py exits
 
-    build_client(out, cfg, env, args.allow_dirty)
+    build_client(out, cfg, env, args.allow_dirty, INTEL_TARGET if args.intel else None)
     shutil.rmtree(ROOT / STAGE, ignore_errors=True)
     shutil.rmtree(ROOT / ICON_STAGE, ignore_errors=True)
     print("Done.")

@@ -56,6 +56,11 @@ pub const TARGETS: &[Target] = &[
         os: Os::Mac,
         arch: Arch::Aarch64,
     },
+    Target {
+        triple: "x86_64-apple-darwin",
+        os: Os::Mac,
+        arch: Arch::X86_64,
+    },
 ];
 
 /// The targets Pyreal is released for. Each builds natively on its own operating system: the
@@ -66,16 +71,21 @@ pub const PYREAL_TRIPLES: &[&str] = &[
     "aarch64-apple-darwin",
 ];
 
+/// Targets Pyreal builds for on request but does not release: an Intel Mac, built on any Mac with
+/// `rustup target add x86_64-apple-darwin` (`build.py --intel`). The release files, the index and
+/// the workflow know only `PYREAL_TRIPLES`.
+pub const PYREAL_LOCAL_TRIPLES: &[&str] = &["x86_64-apple-darwin"];
+
 /// The oldest glibc a Pyreal Linux release runs on: the release is built on Ubuntu 22.04, whose
 /// glibc it is linked against, and the header check holds the binaries to it.
 pub const PYREAL_GLIBC_FLOOR: (u32, u32) = (2, 35);
 
-/// The Pyreal release target named `triple`.
+/// The Pyreal target named `triple`: a release target or a local-only one.
 pub fn find_pyreal(triple: &str) -> Result<Target, String> {
-    if !PYREAL_TRIPLES.contains(&triple) {
+    if !PYREAL_TRIPLES.contains(&triple) && !PYREAL_LOCAL_TRIPLES.contains(&triple) {
         return Err(format!(
-            "`{triple}` is not a Pyreal release target; the targets are {}",
-            PYREAL_TRIPLES.join(", ")
+            "`{triple}` is not a Pyreal target; the targets are {}",
+            [PYREAL_TRIPLES, PYREAL_LOCAL_TRIPLES].concat().join(", ")
         ));
     }
     find(triple)

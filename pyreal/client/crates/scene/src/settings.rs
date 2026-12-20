@@ -89,6 +89,8 @@ pub struct Settings {
     pub flicker: bool,
     /// Ray-Traced Reflections: mirrors show what stands off screen.
     pub mirror_rays: bool,
+    /// The lamps' traced shadows: on, but while the world comes back ([`crate::waking`]).
+    pub lamp_rays: bool,
     /// Silk Cobwebs: the cobweb cards drawn as silk.
     pub webs: bool,
     /// Wear Patterns: dungeons and buildings stained with faint wear.
@@ -234,6 +236,7 @@ impl Settings {
             cover,
             render_scale,
             frame_rate,
+            lamp_rays: true,
             vsync: on(F::VSync),
             reach: Reach {
                 radius,
@@ -250,6 +253,7 @@ impl Settings {
         r.shadow_distance = self.shadow_distance;
         r.bounce = self.bounce;
         r.mirror_rays = self.mirror_rays;
+        r.lamp_rays = self.lamp_rays;
         r.ambient_occlusion = self.ambient_occlusion;
         r.weather.on = self.weather;
         r.air.level = self.god_rays;
@@ -293,13 +297,15 @@ impl Settings {
                 r.dynamic = None;
             }
             None => {
-                r.render_scale = 1.0;
+                // A dynamic scale takes over from the fixed one drawn until now.
+                let from = std::mem::replace(&mut r.render_scale, 1.0);
                 let budget = 900.0 / f64::from(self.frame_rate);
                 let same = r
                     .dynamic
                     .is_some_and(|d| (d.budget_ms - budget).abs() < 1e-6);
                 if !same {
-                    r.dynamic = Some(pyreal_engine::temporal::DynamicResolution::new(budget));
+                    r.dynamic =
+                        Some(pyreal_engine::temporal::DynamicResolution::new(budget).at(from));
                 }
             }
         }

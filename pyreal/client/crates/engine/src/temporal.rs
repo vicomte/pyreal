@@ -238,6 +238,13 @@ impl DynamicResolution {
         }
     }
 
+    /// The controller starting at `scale`, kept in its range, in place of full.
+    #[must_use]
+    pub fn at(mut self, scale: f32) -> Self {
+        self.scale = scale.clamp(self.min_scale, self.max_scale);
+        self
+    }
+
     /// The scale in force.
     #[must_use]
     pub fn scale(&self) -> f32 {

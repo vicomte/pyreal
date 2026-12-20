@@ -181,6 +181,14 @@ pub fn is_device_lost_panic(message: &str) -> bool {
     message.ends_with("`Err` value: Lost")
 }
 
+/// Whether a panic's message is wgpu filling a buffer it could not make (`create_buffer_init`
+/// mapping an invalid buffer). A lost device refuses every buffer, but so does one out of memory
+/// or asked for a bad one, so it is a loss only when the device says it is lost.
+#[must_use]
+pub fn is_unmade_buffer_panic(message: &str) -> bool {
+    message.starts_with("Failed to get mapped range for buffer created with mapped_at_creation")
+}
+
 impl From<pyreal_engine::EngineError> for DeviceError {
     fn from(e: pyreal_engine::EngineError) -> Self {
         Self(e.to_string())
@@ -642,6 +650,10 @@ pub struct SceneRenderer {
     generation: u64,
     /// The engine is the least one, kept while Low-Power draws nothing of the world.
     resting: bool,
+    /// The world coming back in steps after Low-Power, on an integrated GPU.
+    waking: Option<crate::waking::Waking>,
+    /// When [`Self::draw_scene`] was last called: Low-Power doesn't.
+    last_scene: Option<std::time::Instant>,
     preview_pass: pyreal_engine::preview::PreviewPass,
     /// The world, built and stepped by the runtime.
     pub sim: SimPresentation,
@@ -1282,6 +1294,8 @@ impl SceneRenderer {
             portal,
             portal_from_world: false,
             world_drawn_last: false,
+            waking: None,
+            last_scene: None,
             warmed: None,
             warm_frames: 0,
             unseen: false,
@@ -1542,6 +1556,8 @@ impl SceneRenderer {
                 return;
             }
         }
+        // Coming back from Low-Power, what this step leaves out.
+        let settings = self.waking.map_or(settings, |w| w.limit(settings));
         if self.applied.as_ref() == Some(&settings) {
             return;
         }
@@ -1876,9 +1892,59 @@ impl SceneRenderer {
         self.resting
     }
 
+    /// Starts the world's return in steps ([`crate::waking`]) when an integrated GPU has drawn
+    /// none of it for a while.
+    fn begin_waking(&mut self) {
+        let away = self
+            .last_scene
+            .replace(std::time::Instant::now())
+            .is_some_and(|t| t.elapsed() >= crate::waking::AWAY);
+        if away
+            && self.surface.is_some()
+            && self.gpu.adapter.get_info().device_type == wgpu::DeviceType::IntegratedGpu
+        {
+            self.waking = Some(crate::waking::Waking::default());
+            tracing::info!("integrated GPU: the world comes back in steps");
+        }
+    }
+
+    /// Once a frame of the world's return is shown: the GPU's work on it waited for, so no more
+    /// than one is ever queued, and the next step taken when the frames allow.
+    fn step_waking(&mut self) {
+        let Some(mut waking) = self.waking.filter(|_| self.world_drawn_last) else {
+            return;
+        };
+        let t = std::time::Instant::now();
+        self.gpu.wait();
+        self.work.gpu_wait_ms += pyreal_engine::frame_work::ms_since(t);
+        let ms = self
+            .frame_started
+            .map_or(0.0, |t| t.elapsed().as_secs_f64() * 1e3);
+        let loading = self
+            .bridge
+            .as_ref()
+            .is_some_and(|b| b.stream_stats().pending > 0);
+        let step = waking.note(ms, loading);
+        self.waking = (step != crate::waking::Step::Done).then_some(waking);
+        match step {
+            crate::waking::Step::Held => return,
+            crate::waking::Step::Changed => {
+                tracing::info!("integrated GPU: {waking:?} after a frame of {ms:.0} ms");
+            }
+            crate::waking::Step::Done => tracing::info!("integrated GPU: the world is whole again"),
+        }
+        self.apply_settings();
+    }
+
     pub fn draw_scene(&mut self, ws: Option<&WorldState>) {
+        if ws.is_some() {
+            self.begin_waking();
+        }
         if !self.world_list {
             self.wake();
+        }
+        if self.waking.is_some() {
+            self.apply_settings();
         }
         self.frame = None;
         self.look.frame.set(self.look.frame.get() + 1);
@@ -2607,8 +2673,14 @@ impl SceneRenderer {
     /// reported as the loss [`end_frame`](Self::end_frame) would have seen. A driver reset first met
     /// by a buffer write is unwrapped inside wgpu-core (`PendingWrites::activate` opening its
     /// command list) before the device-lost callback has run, and so never reaches that check.
+    /// One first met making a buffer panics as the buffer is filled
+    /// ([`is_unmade_buffer_panic`]): the loss when the callback or Direct3D says so.
     pub fn lost_in_panic(&mut self, message: &str) -> bool {
-        if !is_device_lost_panic(message) {
+        let lost = is_device_lost_panic(message)
+            || (is_unmade_buffer_panic(message)
+                && (device_lost().is_some()
+                    || pyreal_engine::gpu::removal_report(&self.gpu.device).is_some()));
+        if !lost {
             return false;
         }
         tracing::error!("the graphics device was lost: wgpu panicked with {message:?}");
@@ -2835,6 +2907,7 @@ impl SceneRenderer {
         }
         // After the game window's picture is done with the overlay's list.
         self.draw_popouts();
+        self.step_waking();
         if let Some(t) = self.frame_started.take() {
             self.times.cpu_ms = t.elapsed().as_secs_f64() * 1e3;
         }
@@ -4147,6 +4220,20 @@ mod tests {
             "index out of bounds: the len is 3 but the index is 5"
         ));
         assert!(!lost(""));
+    }
+
+    /// A buffer wgpu could not make is known, and is not by its words alone a lost device.
+    #[test]
+    fn a_buffer_that_could_not_be_made_is_not_a_loss_by_itself() {
+        use super::{is_device_lost_panic, is_unmade_buffer_panic as unmade};
+        // The panic a Radeon laptop's reset ended a client coming back from Low-Power Mode with.
+        let met = "Failed to get mapped range for buffer created with mapped_at_creation: \
+                   MapRangeError(\"Validation Error\\n\\nCaused by:\\n  Buffer with 'overlay world \
+                   depth' label is invalid\\n\")";
+        assert!(unmade(met));
+        assert!(!is_device_lost_panic(met));
+        assert!(!unmade("called `Option::unwrap()` on a `None` value"));
+        assert!(!unmade(""));
     }
 
     /// The world is drawn unseen only once the landing is in and placed, and only now and then.

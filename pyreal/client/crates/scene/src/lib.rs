@@ -22,6 +22,7 @@
 //! | [`gpu`] | the presentation: the device and its window, the frame, the UI's picture, captures |
 //! | [`bridge`] | the world handed to the engine: the land round a centre, the objects, the player |
 //! | [`settings`] | the graphics options as the engine's switches |
+//! | [`waking`] | the world brought back in steps after Low-Power on an integrated GPU |
 //! | [`previews`], [`preview`] | the preview spaces on the engine, and their bodies |
 //! | [`first_pixel`] | the picture drawn before any world |
 //! | [`marks`] | lines and dots a front end places in the world |
@@ -66,4 +67,7 @@ pub mod settings;
 pub mod splash;
 pub mod textures;
 pub mod trail;
+/// The world's return after Low-Power, in steps.
+#[cfg(gpu)]
+pub mod waking;
 pub mod world_map;

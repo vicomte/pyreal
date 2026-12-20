@@ -7,6 +7,14 @@ and the versions follow [Semantic Versioning](https://semver.org/). While the ve
 
 ## [Unreleased]
 
+### Changed
+
+- On integrated graphics, the world comes back from Low-Power Mode in steps. It is drawn at half size without shadows and other costly effects at first, and gets them back over a few seconds as frames come quickly enough. This makes a graphics driver reset less likely when you switch between several clients.
+
+### Fixed
+
+- When the graphics driver resets while Pyreal is drawing its interface, Pyreal now closes with the message that the graphics card stopped responding and keeps its log. It used to crash without either.
+
 ## [0.5.4] - 2026-12-19
 
 ### Added

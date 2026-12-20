@@ -654,6 +654,8 @@ pub struct SceneRenderer {
     waking: Option<crate::waking::Waking>,
     /// When [`Self::draw_scene`] was last called: Low-Power doesn't.
     last_scene: Option<std::time::Instant>,
+    /// The time spent loading the world unseen behind Low-Power's card ([`Self::come_back`]).
+    coming_back: Option<std::time::Duration>,
     preview_pass: pyreal_engine::preview::PreviewPass,
     /// The world, built and stepped by the runtime.
     pub sim: SimPresentation,
@@ -1296,6 +1298,7 @@ impl SceneRenderer {
             world_drawn_last: false,
             waking: None,
             last_scene: None,
+            coming_back: None,
             warmed: None,
             warm_frames: 0,
             unseen: false,
@@ -1837,6 +1840,7 @@ impl SceneRenderer {
         if self.resting || self.store.is_none() {
             return;
         }
+        self.coming_back = None;
         let before = self.graphics_memory();
         self.remake_engine_with(PoolSizes::resting());
         self.resting = true;
@@ -1905,13 +1909,17 @@ impl SceneRenderer {
         {
             self.waking = Some(crate::waking::Waking::default());
             tracing::info!("integrated GPU: the world comes back in steps");
+            pyreal_engine::gpu_reset::note_return("comes back in steps");
         }
     }
 
     /// Once a frame of the world's return is shown: the GPU's work on it waited for, so no more
     /// than one is ever queued, and the next step taken when the frames allow.
     fn step_waking(&mut self) {
-        let Some(mut waking) = self.waking.filter(|_| self.world_drawn_last) else {
+        let Some(mut waking) = self
+            .waking
+            .filter(|w| self.world_drawn_last && !w.settled())
+        else {
             return;
         };
         let t = std::time::Instant::now();
@@ -1930,13 +1938,75 @@ impl SceneRenderer {
             crate::waking::Step::Held => return,
             crate::waking::Step::Changed => {
                 tracing::info!("integrated GPU: {waking:?} after a frame of {ms:.0} ms");
+                pyreal_engine::gpu_reset::note_return(&format!("{waking:?} after {ms:.0} ms"));
+                if waking.settled() {
+                    tracing::warn!(
+                        "integrated GPU: the graphics settings are too slow for this card; some \
+                         stay off until the world next comes back"
+                    );
+                }
             }
-            crate::waking::Step::Done => tracing::info!("integrated GPU: the world is whole again"),
+            crate::waking::Step::Done => {
+                tracing::info!("integrated GPU: the world is whole again");
+                pyreal_engine::gpu_reset::note_return("whole again");
+            }
         }
         self.apply_settings();
     }
 
+    /// Loads some of the world a rest gave back, unseen, while Low-Power's card still covers it.
+    /// Whether more is left to load. Portal space loads what is behind it itself.
+    pub fn come_back(&mut self, ws: Option<&WorldState>) -> bool {
+        /// The most time spent loading behind the card; what is left then loads at once.
+        const MOST: std::time::Duration = std::time::Duration::from_secs(30);
+        /// The least a call counts for, so waiting on the loading threads ends too.
+        const LEAST: std::time::Duration = std::time::Duration::from_millis(5);
+        let covered = self.world_list || self.world_hidden || self.portal_look.is_some();
+        if ws.is_none() || self.surface.is_none() || self.bridge.is_none() || covered {
+            self.coming_back = None;
+            return false;
+        }
+        // Begun, or gone on with, even after the player went away again in between.
+        if self.resting && self.coming_back.is_none() {
+            self.coming_back = Some(std::time::Duration::ZERO);
+        }
+        let Some(spent) = self.coming_back.filter(|t| *t < MOST) else {
+            self.coming_back = None;
+            return false;
+        };
+        let began = std::time::Instant::now();
+        self.sync_scene(ws);
+        // Nothing gathered for this frame is drawn, nor piled into the next.
+        self.frame = None;
+        self.engine.particles.forget_gathered();
+        // The engine could not be made again: the world drawn tries once more, and says so.
+        if self.resting {
+            self.coming_back = None;
+            return false;
+        }
+        let spent = spent + began.elapsed().max(LEAST);
+        self.coming_back = Some(spent);
+        // No frame is drawn to take what was written to the GPU.
+        self.gpu.queue.submit([]);
+        if !self.bridge.as_ref().is_some_and(Bridge::ready) {
+            return true;
+        }
+        self.coming_back = None;
+        let took = spent.as_millis();
+        tracing::info!("Low-Power: the world loaded behind the card, {took} ms of work");
+        pyreal_engine::gpu_reset::note_return(&format!(
+            "loaded behind the card, {took} ms of work"
+        ));
+        false
+    }
+
     pub fn draw_scene(&mut self, ws: Option<&WorldState>) {
+        self.coming_back = None;
+        self.sync_scene(ws);
+    }
+
+    /// The engine's scene made to say what `ws` says, and the frame's camera and light taken.
+    fn sync_scene(&mut self, ws: Option<&WorldState>) {
         if ws.is_some() {
             self.begin_waking();
         }
@@ -2027,7 +2097,8 @@ impl SceneRenderer {
             eye.origin.y = local.y;
             eye.origin.z += v.z;
         }
-        bridge.staged = self.portal_look.is_some();
+        bridge.behind_card = self.coming_back.is_some();
+        bridge.staged = self.portal_look.is_some() || bridge.behind_card;
         let t = std::time::Instant::now();
         bridge.prepare(
             &mut self.engine,

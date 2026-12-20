@@ -63,6 +63,41 @@ pub fn start(dir: impl Into<PathBuf>) -> Start {
     s
 }
 
+/// How the world came back from Low-Power, kept whatever way a run ends.
+pub const RETURNS: &str = "world-returns.txt";
+/// The size past which [`RETURNS`] is started again, bytes.
+const RETURNS_MOST: u64 = 64 << 10;
+
+/// Adds `line` to [`RETURNS`] in the settings folder, with the time and this process. Nothing
+/// without a settings folder.
+pub fn note_return(line: &str) {
+    if let Some(dir) = DIR.get() {
+        // A line lost is only a line of the record.
+        let _ = note_return_in(dir, SystemTime::now(), line);
+    }
+}
+
+/// [`note_return`] in `dir` at `now`.
+///
+/// # Errors
+/// The file couldn't be written.
+pub fn note_return_in(dir: &Path, now: SystemTime, line: &str) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let path = dir.join(RETURNS);
+    let full = std::fs::metadata(&path).is_ok_and(|m| m.len() >= RETURNS_MOST);
+    let secs = now
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64();
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .append(!full)
+        .truncate(full)
+        .open(path)?;
+    f.write_all(format!("unix={secs:.3} pid={} {line}\n", std::process::id()).as_bytes())
+}
+
 /// Writes this run's loss, `report`, for the next [`start`]. Nothing without a settings folder.
 ///
 /// # Errors

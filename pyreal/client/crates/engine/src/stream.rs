@@ -527,6 +527,9 @@ fn chebyshev(a: Block, b: Block) -> i32 {
     (a.0 - b.0).abs().max((a.1 - b.1).abs())
 }
 
+/// The time a frame places land in, ms, while the world is drawn ([`Stream::budget_ms`]).
+pub const STEP_BUDGET_MS: f64 = 3.0;
+
 impl Stream {
     /// Streams the land of `store`'s `region`, `radius` blocks round the eye and far terrain to
     /// `far`, its pictures decoded ahead into `loader`'s prefetch.
@@ -545,7 +548,7 @@ impl Stream {
             radius,
             far,
             landmarks: Rule::default(),
-            budget_ms: 3.0,
+            budget_ms: STEP_BUDGET_MS,
             staged: false,
             player_cell: None,
             jump_started: None,

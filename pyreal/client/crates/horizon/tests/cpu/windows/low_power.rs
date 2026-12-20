@@ -733,6 +733,25 @@ fn the_leave_button_leaves_low_power() {
     assert!(!h.ui.low_power.showing);
 }
 
+/// Once pressed, and while the world loads, the button says so and takes no press.
+#[test]
+fn the_button_says_the_world_is_loading() {
+    let mut h = Harness::with_built_in_art();
+    h.frame(&in_world());
+    let mut state = keep_hunting(&mut h);
+    state.low_power_returning = true;
+    h.frame(&state);
+    let texts = &h.ui.low_power.texts;
+    assert!(texts
+        .iter()
+        .any(|t| t == pyreal_horizon::ui::low_power::LOADING));
+    assert!(!texts.iter().any(|t| t == LEAVE));
+    let button = h.ui.low_power.leave.expect("the button");
+    h.move_to(button.x + button.w / 2.0, button.y + button.h / 2.0);
+    h.press();
+    assert!(!h.frame(&state).leave_low_power);
+}
+
 /// While the card shows, a press, the wheel and a key reach nothing of the hidden game, and a
 /// release still goes on so nothing stays held; with the card gone they go on again.
 #[test]

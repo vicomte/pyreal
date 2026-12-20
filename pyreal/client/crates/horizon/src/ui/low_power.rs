@@ -216,6 +216,9 @@ pub const FOOT: &str = "The world isn't drawn to save power. Automation keeps ru
 /// The button that leaves Low-Power Mode: the only way back from the card.
 pub const LEAVE: &str = "Leave Low-Power Mode";
 
+/// What the button says, greyed, once pressed and while the world loads.
+pub const LOADING: &str = "Loading the World...";
+
 /// The card's colours.
 const CARD: u32 = 0xF014_1210;
 const EDGE: u32 = 0x90C8_B080;
@@ -285,7 +288,12 @@ pub fn draw_card(
         .collect();
     let foot_lines = p.wrap(&foot, FOOT, inner);
     let leave_h = pyreal_ui_kit::widgets::button_height(&p, 30.0 * k);
-    let leave_w = (pyreal_ui_kit::widgets::button_label_width(&p, LEAVE) + 48.0 * k).min(inner);
+    let label = if state.low_power_returning {
+        LOADING
+    } else {
+        LEAVE
+    };
+    let leave_w = (pyreal_ui_kit::widgets::button_label_width(&p, label) + 48.0 * k).min(inner);
     // The vitals in the HUD's order, each labelled with its numbers: on one line where all three
     // fit their thirds of the card, else each name over its numbers.
     let vital_gap = 8.0 * k;
@@ -452,8 +460,9 @@ pub fn draw_card(
         colours,
         hot: false,
     };
-    let left = pyreal_ui_kit::widgets::button(&mut p, &mut ctx, leave, LEAVE, true);
-    memory.texts.push(LEAVE.to_owned());
+    let left =
+        pyreal_ui_kit::widgets::button(&mut p, &mut ctx, leave, label, !state.low_power_returning);
+    memory.texts.push(label.to_owned());
     memory.leave = Some(leave);
     left
 }

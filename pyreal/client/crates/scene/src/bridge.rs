@@ -45,6 +45,11 @@ pub const DRESS_BUDGET: std::time::Duration = std::time::Duration::from_millis(3
 /// ([`AssetLoader::defer_pictures`]), and the longest a new object waits unseen for its pictures
 /// before the rest are made at once.
 pub const PICTURE_UPLOAD: std::time::Duration = std::time::Duration::from_millis(4);
+
+/// The time a frame places land in, ms, and dresses objects in, while the world comes back unseen
+/// behind Low-Power's card ([`Bridge::behind_card`]).
+const CARD_LAND_MS: f64 = 16.0;
+const CARD_DRESS: std::time::Duration = std::time::Duration::from_millis(12);
 pub const PICTURE_WAIT_MOST: f32 = 1.0;
 
 /// How far the loaded world reaches.
@@ -228,6 +233,11 @@ pub struct Bridge {
     pub settle: bool,
     /// Portal space covers the world: a jump is placed over several frames.
     pub staged: bool,
+    /// Low-Power's card covers the world as it loads: new objects too are dressed over several
+    /// frames, though they come with the land.
+    pub behind_card: bool,
+    /// The objects the last sync left for a later frame's budget.
+    undressed: usize,
     /// [`DRESS_BUDGET`]; none dresses every new object at once (as a capture and an arrival do).
     pub dress_budget: Option<std::time::Duration>,
     /// Landscape Smoothing's strength (0 off): the ground drawn smoothed and what stands on it
@@ -291,6 +301,8 @@ impl Bridge {
             nudge: (0, 0),
             settle: false,
             staged: false,
+            behind_card: false,
+            undressed: 0,
             dress_budget: Some(DRESS_BUDGET),
             smoothing: 0,
             held_launchers: std::collections::HashSet::new(),
@@ -452,6 +464,11 @@ impl Bridge {
             s
         });
         stream.staged = self.staged;
+        stream.budget_ms = if self.behind_card {
+            CARD_LAND_MS
+        } else {
+            pyreal_engine::stream::STEP_BUDGET_MS
+        };
         stream.player_cell = ws.character.as_ref().map(|c| c.position().cell.0);
         let was_jumping = stream.jumping();
         let changed = if self.settle {
@@ -541,6 +558,16 @@ impl Bridge {
         self.stream.as_ref().is_some_and(Stream::jumping)
     }
 
+    /// Whether the land round the viewer is all placed and every object in it dressed.
+    #[must_use]
+    pub fn ready(&self) -> bool {
+        self.undressed == 0
+            && self
+                .stream
+                .as_ref()
+                .is_some_and(|s| s.centre().is_some() && !s.jumping())
+    }
+
     /// What the land's streaming has done.
     #[must_use]
     pub fn stream_stats(&self) -> pyreal_engine::stream::StreamStats {
@@ -584,7 +611,8 @@ impl Bridge {
         // hold and nearest first, within the frame's budget unless they come with the land.
         let budget = self
             .dress_budget
-            .filter(|_| !self.settle && !self.arrivals.quiet());
+            .filter(|_| !self.settle && (self.behind_card || !self.arrivals.quiet()))
+            .map(|b| if self.behind_card { CARD_DRESS } else { b });
         // The pictures decoded off the frame for new objects: those ready uploaded within their
         // time; all of them when what comes is drawn at once.
         loader.pump_pictures(engine, budget.map(|_| PICTURE_UPLOAD));
@@ -611,11 +639,13 @@ impl Bridge {
             order = keyed.into_iter().map(|(id, _)| id).collect();
         }
         let mut dressing = std::time::Duration::ZERO;
+        self.undressed = 0;
         let mut seen: Vec<ObjectId> = Vec::with_capacity(order.len());
         for id in order {
             let o = &ws.objects[&id];
             let first = !self.objects.contains_key(&id);
             if first && budget.is_some_and(|b| dressing > b) {
+                self.undressed += 1;
                 continue;
             }
             // What it holds waits for its holder.

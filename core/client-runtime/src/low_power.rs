@@ -27,6 +27,9 @@ pub const CARD_MS: u32 = 1_000;
 /// reloads nothing.
 pub const REST_AFTER_SECS: f64 = 60.0;
 
+/// The milliseconds between frames while the world loads behind the card.
+pub const LOADING_TICK_MS: u32 = 4;
+
 /// What kind of automation runs, for the frame's rate.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Running {
@@ -122,6 +125,8 @@ pub struct LowPower {
     since: Option<f64>,
     /// The presentation was told to rest in this stretch ([`Self::take_rest`]).
     rested: bool,
+    /// The player left and the world is loading behind the card ([`Self::come_back`]).
+    returning: bool,
     pub counters: Counters,
 }
 
@@ -193,7 +198,7 @@ impl LowPower {
             || self.by_hand
             || ((self.automatic || self.background)
                 && !self.left
-                && (self.showing || !window_active))
+                && ((self.showing && !self.returning) || !window_active))
     }
 
     /// Whether it showed this frame.
@@ -231,6 +236,7 @@ impl LowPower {
             return None;
         }
         self.showing = showing;
+        self.returning = false;
         if showing {
             self.since = Some(now);
             self.card_at = None;
@@ -240,6 +246,41 @@ impl LowPower {
             self.since = None;
             Some(Change::Ended)
         }
+    }
+
+    /// Before [`Self::follow`], once a frame: while the player has left and `load` says the world
+    /// is still loading, the card stays. Wanted again meanwhile, Low-Power starts a new stretch.
+    pub fn come_back(
+        &mut self,
+        window_active: bool,
+        now: f64,
+        load: impl FnOnce() -> bool,
+    ) -> bool {
+        if !self.showing {
+            return false;
+        }
+        if self.wanted(window_active) {
+            if std::mem::take(&mut self.returning) {
+                self.since = Some(now);
+                self.rested = false;
+                self.card_at = None;
+            }
+            return false;
+        }
+        if !self.returning {
+            self.returning = true;
+            self.card_at = None;
+        }
+        if window_active {
+            self.left = false;
+        }
+        load()
+    }
+
+    /// Whether the world is loading behind the card.
+    #[must_use]
+    pub const fn returning(&self) -> bool {
+        self.returning
     }
 
     /// Whether the presentation rests now: once a stretch, [`REST_AFTER_SECS`] after it began.
@@ -285,6 +326,36 @@ mod tests {
             low.take_rest(500.0 + REST_AFTER_SECS),
             "again in a new stretch"
         );
+    }
+
+    /// Leaving keeps the card while the world loads, then ends it. Another window active before
+    /// that stays in Low-Power, as a new stretch that rests in its turn.
+    #[test]
+    fn the_card_stays_while_the_world_loads() {
+        let mut low = LowPower::default();
+        low.set_in_background(true);
+        assert_eq!(low.follow(false, 0.0), Some(Change::Began));
+        assert!(low.take_rest(REST_AFTER_SECS));
+        assert!(!low.come_back(true, 70.0, || panic!("not left yet")));
+        low.leave();
+        assert!(low.come_back(true, 71.0, || true));
+        assert!(low.returning() && low.showing());
+        assert!(low.come_back(true, 72.0, || true), "still loading");
+
+        assert!(!low.come_back(false, 73.0, || panic!("another window is active")));
+        assert_eq!(low.follow(false, 73.0), None);
+        assert!(low.showing() && !low.returning());
+        assert!(!low.take_rest(74.0));
+        assert!(low.take_rest(73.0 + REST_AFTER_SECS));
+
+        low.leave();
+        assert!(low.come_back(true, 200.0, || true));
+        assert!(!low.come_back(true, 201.0, || false), "loaded");
+        assert_eq!(low.follow(true, 201.0), Some(Change::Ended));
+        assert!(!low.returning());
+        assert!(!low.come_back(true, 202.0, || panic!("it is over")));
+        assert_eq!(low.follow(true, 202.0), None);
+        assert_eq!(low.follow(false, 203.0), Some(Change::Began));
     }
 
     /// A buff bot ticks twice a second, anything that moves ten times, nothing running once.

@@ -731,6 +731,8 @@ pub struct GameState {
     pub coords: Option<(f32, f32)>,
     /// How long Low-Power Mode has shown, in seconds, while it shows: the card is drawn alone.
     pub low_power_for: Option<f64>,
+    /// The player left Low-Power Mode and the world is loading behind its card.
+    pub low_power_returning: bool,
     /// The Client Monitor's figures: the client's own CPU, memory, frames and power.
     pub monitor: Option<pyreal_client_runtime::monitor::Figures>,
     /// Where the viewer stands in the game's coordinates, `(ns, ew)`, to the metre: the player's

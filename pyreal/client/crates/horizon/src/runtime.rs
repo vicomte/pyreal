@@ -1105,6 +1105,7 @@ impl HorizonFrontEnd {
         )
         .is_some();
         state.low_power_for = cx.low_power_for();
+        state.low_power_returning = cx.low_power_returning();
         state.monitor = cx.monitor_figures();
         state.world_policy = Arc::clone(&self.world_policy);
         state.policy_origin = Arc::clone(&self.policy_origin);

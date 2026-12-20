@@ -293,7 +293,10 @@ impl Settings {
             }
             None => {
                 // A dynamic scale takes over from the fixed one drawn until now.
-                let from = std::mem::replace(&mut r.render_scale, 1.0);
+                // A device that times no frame would never move it from there.
+                let drawn = std::mem::replace(&mut r.render_scale, 1.0);
+                let timed = engine.gpu.has(wgpu::Features::TIMESTAMP_QUERY);
+                let from = if timed { drawn } else { 1.0 };
                 let budget = 900.0 / f64::from(self.frame_rate);
                 let same = r
                     .dynamic

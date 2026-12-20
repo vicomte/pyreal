@@ -1893,12 +1893,12 @@ impl SceneRenderer {
     }
 
     /// Starts the world's return in steps ([`crate::waking`]) when an integrated GPU has drawn
-    /// none of it for a while.
+    /// none of it for a while, or not yet: a client may have started in Low-Power.
     fn begin_waking(&mut self) {
         let away = self
             .last_scene
             .replace(std::time::Instant::now())
-            .is_some_and(|t| t.elapsed() >= crate::waking::AWAY);
+            .is_none_or(|t| t.elapsed() >= crate::waking::AWAY);
         if away
             && self.surface.is_some()
             && self.gpu.adapter.get_info().device_type == wgpu::DeviceType::IntegratedGpu

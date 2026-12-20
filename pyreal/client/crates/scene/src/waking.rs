@@ -13,15 +13,24 @@ pub const AWAY: std::time::Duration = std::time::Duration::from_secs(2);
 /// A frame's time from which it counts as slow, ms: a step back, well under a driver's reset.
 pub const SLOW_MS: f64 = 250.0;
 
-/// Frames in a row, none of them slow, before a step.
+/// The same once the return was set back [`PATIENCE`] times, ms: the player's settings are slow
+/// here, and only a frame on its way to a driver's reset still holds them back.
+pub const DANGER_MS: f64 = 1000.0;
+
+/// Steps back after which only [`DANGER_MS`] counts as slow.
+const PATIENCE: u32 = 3;
+
+/// Frames, none of them slow, before a step.
 const EASY: u32 = 8;
 
-/// The most frames in a row asked for, after slow ones doubled it.
-const MOST_EASY: u32 = 128;
+/// The most frames asked for, after steps back doubled it.
+const MOST_EASY: u32 = 32;
 
-/// The steps before the world is whole: half its size, three quarters, all of it without the
-/// costly effects, then with its shadows.
-const STEPS: u8 = 4;
+/// The last step, with the player's own settings: the return is over once it holds. Before it,
+/// half the size, three quarters and all of it without the costly effects, then the sun's
+/// shadows, the lamps' with ambient occlusion, and the air, smoke and mirrors; light's bounce
+/// comes with the last.
+const LAST: u8 = 6;
 
 /// What a frame did to the return.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +49,8 @@ pub struct Waking {
     step: u8,
     easy: u32,
     need: u32,
+    /// Steps taken back.
+    backs: u32,
 }
 
 impl Default for Waking {
@@ -48,6 +59,7 @@ impl Default for Waking {
             step: 0,
             easy: 0,
             need: EASY,
+            backs: 0,
         }
     }
 }
@@ -66,28 +78,39 @@ impl Waking {
             s.render_scale = Some(s.render_scale.map_or(most, |own| own.min(most)));
         }
         s.shadows &= self.step >= 3;
-        s.bounce = false;
-        s.ambient_occlusion = false;
-        s.mirror_rays = false;
-        s.smoke = false;
-        s.god_rays = 0;
+        s.lamp_rays &= self.step >= 4;
+        s.ambient_occlusion &= self.step >= 4;
+        s.mirror_rays &= self.step >= 5;
+        s.smoke &= self.step >= 5;
+        if self.step < 5 {
+            s.god_rays = 0;
+        }
+        s.bounce &= self.step >= LAST;
         s
     }
 
     /// Takes a world frame's time, ms, the GPU's work on it included, and whether land is still
-    /// being placed, whose frames say nothing of the whole world's.
+    /// being placed, whose frames say little of the whole world's.
     pub fn note(&mut self, ms: f64, loading: bool) -> Step {
-        if ms >= SLOW_MS {
+        let slow = if loading || self.backs >= PATIENCE {
+            DANGER_MS
+        } else {
+            SLOW_MS
+        };
+        if ms >= slow {
             self.easy = 0;
-            self.need = (self.need * 2).min(MOST_EASY);
+            // Nothing is lower than the first step, so a slow frame there asks for no more.
             if self.step == 0 {
                 return Step::Held;
             }
             self.step -= 1;
+            if !loading {
+                self.backs += 1;
+                self.need = (self.need * 2).min(MOST_EASY);
+            }
             return Step::Changed;
         }
         if loading {
-            self.easy = 0;
             return Step::Held;
         }
         self.easy += 1;
@@ -95,12 +118,12 @@ impl Waking {
             return Step::Held;
         }
         self.easy = 0;
-        self.step += 1;
-        if self.step >= STEPS {
-            Step::Done
-        } else {
-            Step::Changed
+        self.need = EASY;
+        if self.step >= LAST {
+            return Step::Done;
         }
+        self.step += 1;
+        Step::Changed
     }
 }
 
@@ -114,6 +137,7 @@ mod tests {
             shadows: true,
             bounce: true,
             ambient_occlusion: true,
+            lamp_rays: true,
             mirror_rays: true,
             smoke: true,
             god_rays: 3,
@@ -133,55 +157,94 @@ mod tests {
         panic!("no step in 1000 frames");
     }
 
-    /// Easy frames bring the size back first, then the shadows, then everything.
+    /// Easy frames bring the size back first, then the effects a few at a time, and the return
+    /// ends only once the player's own settings held.
     #[test]
     fn easy_frames_bring_the_world_back_in_steps() {
         let mut w = Waking::default();
         let mut seen = Vec::new();
         loop {
             let s = w.limit(whole());
-            seen.push((s.render_scale, s.shadows, s.bounce));
-            if until_step(&mut w, 50.0).1 == Step::Done {
+            seen.push((
+                s.render_scale,
+                [s.shadows, s.lamp_rays, s.god_rays > 0, s.bounce],
+            ));
+            let (frames, step) = until_step(&mut w, 50.0);
+            assert_eq!(frames, EASY);
+            if step == Step::Done {
+                assert!(s == whole(), "the last step is the player's settings");
                 break;
             }
         }
         assert_eq!(
             seen,
             [
-                (Some(0.5), false, false),
-                (Some(0.75), false, false),
-                (Some(1.0), false, false),
-                (Some(1.0), true, false),
+                (Some(0.5), [false; 4]),
+                (Some(0.75), [false; 4]),
+                (Some(1.0), [false; 4]),
+                (Some(1.0), [true, false, false, false]),
+                (Some(1.0), [true, true, false, false]),
+                (Some(1.0), [true, true, true, false]),
+                (Some(1.0), [true; 4]),
             ]
         );
     }
 
-    /// A slow frame goes a step back, and the next step asks for more easy frames.
+    /// A slow frame goes a step back and asks for more easy frames, once: the next step asks for
+    /// the usual number. At the first step it asks for no more.
     #[test]
     fn a_slow_frame_steps_back_and_asks_for_more() {
         let mut w = Waking::default();
+        for _ in 0..40 {
+            assert_eq!(w.note(1400.0, false), Step::Held);
+        }
         assert_eq!(until_step(&mut w, 50.0), (EASY, Step::Changed));
         assert_eq!(w.note(1400.0, false), Step::Changed);
         assert_eq!(w.limit(whole()).render_scale, Some(0.5));
         assert_eq!(until_step(&mut w, 50.0), (EASY * 2, Step::Changed));
-        for _ in 0..40 {
-            w.note(1400.0, false);
-        }
-        assert_eq!(until_step(&mut w, 50.0), (MOST_EASY, Step::Changed));
+        assert_eq!(until_step(&mut w, 50.0), (EASY, Step::Changed));
     }
 
-    /// Frames drawn while land is being placed do not count towards a step.
+    /// Settings that are slow here come back all the same after a few tries; a frame on its way
+    /// to a driver's reset still steps back.
     #[test]
-    fn no_step_is_taken_while_land_loads() {
+    fn slow_settings_come_back_after_a_few_tries() {
         let mut w = Waking::default();
-        for _ in 0..500 {
-            assert_eq!(w.note(20.0, true), Step::Held);
+        let mut frames = 0;
+        loop {
+            // Slow from the sun's shadows on.
+            let ms = if w.step >= 3 { 300.0 } else { 100.0 };
+            frames += 1;
+            if w.note(ms, false) == Step::Done {
+                break;
+            }
+            assert!(frames < 200, "the return never ends");
         }
-        assert_eq!(until_step(&mut w, 20.0).0, EASY);
+        let mut w = Waking {
+            step: LAST,
+            backs: PATIENCE,
+            ..Waking::default()
+        };
+        assert_eq!(w.note(1400.0, false), Step::Changed);
+        assert_eq!(w.step, LAST - 1);
+    }
+
+    /// Frames drawn while land is being placed neither count towards a step nor undo the count,
+    /// and slow ones ask for nothing more.
+    #[test]
+    fn frames_while_land_loads_do_not_count() {
+        let mut w = Waking::default();
+        for _ in 0..EASY - 1 {
+            assert_eq!(w.note(20.0, false), Step::Held);
+        }
+        for _ in 0..500 {
+            assert_eq!(w.note(400.0, true), Step::Held);
+        }
+        assert_eq!(until_step(&mut w, 20.0).0, 1);
     }
 
     /// A player's own smaller scale and effects left off stay so, a dynamic scale is the player's
-    /// again at the whole size, and nothing that loads the land again changes.
+    /// again past three quarters, and nothing that loads the land again changes.
     #[test]
     fn the_players_own_settings_are_only_ever_lowered() {
         let mut own = whole();

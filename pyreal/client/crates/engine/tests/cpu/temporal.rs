@@ -228,3 +228,12 @@ fn pictures_take_the_shown_sizes_mip_under_a_temporal_upscaler() {
     assert_eq!(mip_bias(Upscaler::Spatial, (1280, 720), out), 0.0);
     assert_eq!(mip_bias(Upscaler::Plain, (1280, 720), out), 0.0);
 }
+
+/// A dynamic scale can take over from a smaller fixed one, within its range.
+#[test]
+fn a_dynamic_scale_starts_where_it_is_told() {
+    let d = DynamicResolution::new(8.0);
+    assert_eq!(d.scale(), 1.0);
+    assert_eq!(d.at(0.75).scale(), 0.75);
+    assert_eq!(d.at(0.2).scale(), d.min_scale);
+}

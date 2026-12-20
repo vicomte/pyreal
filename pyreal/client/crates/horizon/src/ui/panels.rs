@@ -573,6 +573,8 @@ pub struct Windows {
     pub split_box: Option<(Item, u32)>,
     /// Where the item options or the split box stood last frame: over every window.
     pub pad_box: Option<Rect>,
+    /// Where the HUD's hotbars stand this frame: over every window, which takes no pointer there.
+    pub hotbars: Vec<Rect>,
     /// A spell was chosen with the pad: the focus goes on to what acts on it.
     pub focus_spell_details: bool,
     /// A thing to salvage, waiting for the salvage window the Ust was used to open.
@@ -1562,6 +1564,8 @@ impl Windows {
             ctx.input.occluders.extend(self.pad_menu);
             // An open plugin choice's list is over every window.
             ctx.input.occluders.extend(self.plugins.ui.choice_rect(p));
+            // So are the HUD's hotbars.
+            ctx.input.occluders.extend(self.hotbars.iter().copied());
             let (size, pos) = self.geometry_of(id);
             let k = p.scale;
             let mut s = self.states.get(&id).copied().unwrap_or_default();

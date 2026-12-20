@@ -929,7 +929,7 @@ pub fn draw(
             .filter(|d| windows.in_group(d.item))
             .map(|_| windows.picked_items(state))
             .unwrap_or_default();
-        crate::ui::drag_step(&mut paint, &mut ctx, &[], part, &group, out);
+        crate::ui::drag_step(&mut paint, &mut ctx, &[], 0, part, &group, out);
         pane.drops = std::mem::take(&mut ctx.drops);
         windows.swap_over(&mut pane.over);
         std::mem::swap(&mut windows.doll, &mut doll);

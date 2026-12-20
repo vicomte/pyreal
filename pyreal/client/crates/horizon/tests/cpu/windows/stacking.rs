@@ -386,8 +386,10 @@ fn a_window_over_another_takes_the_press_and_the_hover_where_it_covers_it() {
     assert!(raises(&click(&mut h, &s, raise)), "the button raises");
 }
 
+/// The hotbars stand over every window: a drop on a shortcut slot where a window lies under it
+/// lands on the slot.
 #[test]
-fn a_drop_on_a_window_over_the_shortcut_bar_makes_no_shortcut() {
+fn a_drop_on_the_shortcut_bar_over_a_window_makes_a_shortcut() {
     let s = state();
     let mut h = Harness::with_built_in_art();
     h.ui.windows.open(WindowId::Inventory, -1.0);
@@ -419,14 +421,14 @@ fn a_drop_on_a_window_over_the_shortcut_bar_makes_no_shortcut() {
     h.release();
     let asked = h.frame(&s).requests;
     assert!(
-        !asked.iter().any(|r| matches!(
+        asked.iter().any(|r| matches!(
             r,
             UiRequest::DragDrop {
-                target: DropTarget::ShortcutSlot(_),
+                target: DropTarget::ShortcutSlot(3),
                 ..
             }
         )),
-        "the drop went through the window to the shortcut bar: {asked:?}"
+        "the drop on the shortcut bar over the window made no shortcut: {asked:?}"
     );
 }
 

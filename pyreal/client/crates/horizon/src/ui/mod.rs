@@ -238,6 +238,9 @@ pub struct HorizonUi {
     pub drops: Vec<(crate::draw::Rect, Option<kit::Drop>)>,
     /// Whether the pointer is over something of the interface this frame.
     pub pointer_over_ui: bool,
+    /// How many of this frame's drops were noted once the hotbars were lifted over the windows:
+    /// only those after them cover the shortcut slots.
+    hotbar_drops: usize,
     /// Whether an item in hand is over the world, where the world's pick still follows the pointer.
     pub drag_over_world: bool,
     /// Whether a text box has the keyboard.
@@ -432,6 +435,7 @@ impl HorizonUi {
             wants_escape: false,
             drops: Vec::new(),
             pointer_over_ui: false,
+            hotbar_drops: 0,
             drag_over_world: false,
             text_focus: false,
             preview_shown: false,
@@ -908,6 +912,19 @@ impl HorizonUi {
                 ctx.input
                     .occluders
                     .extend(self.windows.plugins.ui.choice_rect(&p));
+                // The hotbars stand over the windows and the rest of the HUD: only the pad's
+                // boxes, the log's menu and a plugin's open list take the pointer from them,
+                // and the rest of the HUD takes none where they stood last frame.
+                let hotbar_rects = self.hud.hotbar_rects();
+                self.hud.hotbars_over = self
+                    .windows
+                    .pad_box
+                    .into_iter()
+                    .chain(self.hud.pad_menu_rect)
+                    .chain(self.hud.log.menu_rect())
+                    .chain(self.windows.plugins.ui.choice_rect(&p))
+                    .collect();
+                ctx.input.occluders.extend(hotbar_rects);
                 // The plugins' labels in the world and Sense's marks, under the whole HUD.
                 self.windows.plugins.labels(&mut p);
                 self.hud
@@ -933,6 +950,7 @@ impl HorizonUi {
                     .chain(self.windows.pad_box)
                     .chain(self.hud.pad_menu_rect)
                     .chain(self.windows.plugins.ui.choice_rect(&p))
+                    .chain(self.hud.hotbar_rects())
                     .collect();
                 let editing = self.windows.is_open(panels::WindowId::Layout);
                 // The HUD's own elements as drawn this frame, and its controls.
@@ -1047,6 +1065,7 @@ impl HorizonUi {
                     .map(|(_, r)| r)
                     .chain(self.windows.pad_box)
                     .chain(self.hud.pad_menu_rect)
+                    .chain(self.hud.hotbar_rects())
                     .collect();
                 // The HUD Layout window and the outlines it moves are over them too.
                 let layout = self.hud.layout_rects(&self.windows, scale, p.screen);
@@ -1067,8 +1086,11 @@ impl HorizonUi {
                     out.settings.push(("spell-rows".into(), n.to_string()));
                 }
                 self.windows.party_bars = !self.hud.retail_hidden.contains("party");
+                self.windows.hotbars = self.hud.hotbar_rects();
                 self.windows
                     .frame_windows(&mut p, &mut ctx, state, &mut out);
+                // The hotbars over every window, under the warnings, menus and tooltips.
+                self.hotbar_drops = self.hud.lift_hotbars(p.list, &mut ctx.drops);
                 // The warnings over every window, under the menus and tooltips over them.
                 ctx.input.surface = surface::OVER_WINDOWS;
                 self.hud.warnings(&mut p, &ctx, &self.windows);
@@ -1167,6 +1189,7 @@ impl HorizonUi {
                     &mut p,
                     &mut ctx,
                     &self.hud.drop_slots,
+                    std::mem::take(&mut self.hotbar_drops),
                     part,
                     &group,
                     &mut out,
@@ -1427,6 +1450,7 @@ fn drag_step(
     p: &mut paint::Painter<'_>,
     ctx: &mut kit::Ctx<'_>,
     drop_slots: &[(crate::draw::Rect, u32)],
+    hotbar_drops: usize,
     part: Option<(pyreal_primitives::ObjectId, u32, u32)>,
     group: &[&game::Item],
     out: &mut Outcome,
@@ -1482,10 +1506,12 @@ fn drag_step(
         }
         return;
     }
-    // A shortcut slot under a window, a box or a menu is not where the drop lands.
+    // A shortcut slot under a box or a menu is not where the drop lands. The hotbars stand over
+    // the windows: only what was drawn over them (from `hotbar_drops` on) covers them.
     let covered = ctx
         .drops
         .iter()
+        .skip(hotbar_drops)
         .any(|(r, t)| t.is_none() && r.contains(mx, my))
         || ctx
             .input

@@ -370,6 +370,50 @@ impl DrawList {
         self.quads.len()
     }
 
+    /// Move the quads `quads` (and the grounds `backdrops` drawn with them) to the end of the
+    /// list, so they are drawn over everything drawn after them: a HUD element that stands over
+    /// the windows. What was anchored or grounded keeps its quads.
+    pub fn lift(&mut self, quads: std::ops::Range<usize>, backdrops: std::ops::Range<usize>) {
+        let len = self.quads.len();
+        let (from, to) = (quads.start.min(len), quads.end.min(len));
+        let n = to.saturating_sub(from);
+        if n == 0 || to == len {
+            return;
+        }
+        let moved = |i: usize| match i {
+            i if i < from => i,
+            i if i < to => len - n + (i - from),
+            i => i - n,
+        };
+        let lifted: Vec<Quad> = self.quads.drain(from..to).collect();
+        self.quads.extend(lifted);
+        for a in &mut self.anchored {
+            let start = moved(a.quads.start);
+            a.quads = start..start + a.quads.len();
+        }
+        let blen = self.backdrops.len();
+        let (bfrom, bto) = (backdrops.start.min(blen), backdrops.end.min(blen));
+        let mut grounds: Vec<((Rect, f32), (usize, u32))> = self
+            .backdrops
+            .drain(..)
+            .zip(self.backdrop_at.drain(..))
+            .collect();
+        let up: Vec<_> = grounds.drain(bfrom..bto.max(bfrom)).collect();
+        for (_, (at, _)) in &mut grounds {
+            if *at >= to {
+                *at -= n;
+            }
+        }
+        grounds.extend(
+            up.into_iter()
+                .map(|(g, (at, s))| (g, (len - n + at.saturating_sub(from), s))),
+        );
+        for (g, at) in grounds {
+            self.backdrops.push(g);
+            self.backdrop_at.push(at);
+        }
+    }
+
     /// Whether `dst` lies wholly outside the clip in force, where nothing of it would show.
     fn clipped_away(&self, dst: &Rect) -> bool {
         self.clips
@@ -1057,6 +1101,41 @@ fn turned_vertices(q: &Quad, tex: (f32, f32), fb: (f32, f32)) -> Option<[Overlay
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Lifted quads go to the end in their order, with their grounds; what was drawn after them
+    /// and its grounds close up behind, and anchored quads keep their own.
+    #[test]
+    fn lifted_quads_go_over_what_was_drawn_after_them() {
+        let mut l = DrawList::default();
+        let at = |i: usize| Rect::new(i as f32, 0.0, 1.0, 1.0);
+        l.fill(at(0), 0xFFFF_FFFF);
+        let b0 = l.backdrops.len();
+        l.backdrop(Rect::new(100.0, 0.0, 10.0, 10.0), 1.0);
+        l.fill(at(1), 0xFFFF_FFFF);
+        l.fill(at(2), 0xFFFF_FFFF);
+        let (q1, b1) = (l.mark(), l.backdrops.len());
+        l.begin_surface();
+        l.backdrop(Rect::new(200.0, 0.0, 10.0, 10.0), 1.0);
+        l.fill(at(3), 0xFFFF_FFFF);
+        l.anchor(
+            pyreal_primitives::ObjectId(7),
+            Anchor::Top,
+            3,
+            (0.0, 0.0),
+            (0.0, 0.0),
+        );
+        l.fill(at(4), 0xFFFF_FFFF);
+        l.lift(1..q1, b0..b1);
+        let xs: Vec<f32> = l.quads.iter().map(|q| q.dst.x).collect();
+        assert_eq!(xs, [0.0, 3.0, 4.0, 1.0, 2.0]);
+        assert_eq!(l.anchored[0].quads, 1..2);
+        assert_eq!(l.backdrops[0].0.x, 200.0);
+        assert_eq!(l.backdrops[1].0.x, 100.0);
+        assert_eq!(
+            l.backdrop_at.iter().map(|a| a.0).collect::<Vec<_>>(),
+            [1, 3]
+        );
+    }
 
     /// Resyncing puts this thread's clip back to the list's innermost one, as a library drawing
     /// to the list with its own copy of the kit leaves it.

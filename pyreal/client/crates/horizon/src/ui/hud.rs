@@ -371,7 +371,27 @@ pub struct Hud {
     pub pad_menu_rect: Option<Rect>,
     /// How each of Sense's finds was marked over the world this frame.
     sense_drawn: Vec<(pyreal_primitives::ObjectId, sense_marks::Drawn)>,
+    /// What stands over the hotbars and still takes the pointer from them (the pad's boxes, the
+    /// log's menu, a plugin's open list): set before each frame. The windows and the rest of the
+    /// HUD do not, as the hotbars stand over them.
+    pub hotbars_over: Vec<Rect>,
+    /// The hotbars as drawn this frame: their quads, grounds and drops, lifted over the windows
+    /// once those are drawn ([`Self::lift_hotbars`]).
+    hotbars_drawn: Option<HotbarsDrawn>,
 }
+
+/// The hotbars' share of the frame's drawing.
+#[derive(Debug, Clone)]
+struct HotbarsDrawn {
+    quads: std::ops::Range<usize>,
+    backdrops: std::ops::Range<usize>,
+    drops: std::ops::Range<usize>,
+}
+
+/// The HUD elements that make up the hotbars: the stance's bar (the spell bar's plate and tabs,
+/// the power bar) and the shortcut bar with the spell rows. They stand over every window and the
+/// rest of the HUD, and take the pointer first.
+pub const HOTBAR_ELEMENTS: [&str; 2] = ["stance", "hotbars"];
 
 /// What a new player is asked about the keys, once in the world.
 pub const KEY_LAYOUT_QUESTION: &str = "Which keys would you like to play with? Modern uses W, A, S and D to move and Q and E to side step. Classic uses the original game's keys, with Z and C to side step and X to walk backwards. You can change this later in Settings under Key Bindings.";
@@ -1189,6 +1209,13 @@ impl Hud {
             .drag
             .as_ref()
             .is_some_and(|d| d.active && d.spell.is_some());
+        // The hotbars stand over the windows and the rest of the HUD: they see the pointer
+        // under those, and only what stands over them takes it.
+        let hotbars_from = (p.list.quads.len(), p.list.backdrops.len(), ctx.drops.len());
+        let hud_over = std::mem::replace(
+            &mut ctx.input.occluders,
+            std::mem::take(&mut self.hotbars_over),
+        );
         element!("stance", self.stance_gauge(p, ctx, state, windows, out));
         self.drop_slots.clear();
         // In gamepad mode the cross hotbars stand where the shortcut bar would.
@@ -1197,6 +1224,12 @@ impl Hud {
         } else {
             element!("hotbars", self.hotbars(p, ctx, state, windows, out));
         }
+        ctx.input.occluders = hud_over;
+        self.hotbars_drawn = (!editing).then_some(HotbarsDrawn {
+            quads: hotbars_from.0..p.list.quads.len(),
+            backdrops: hotbars_from.1..p.list.backdrops.len(),
+            drops: hotbars_from.2..ctx.drops.len(),
+        });
         element!(
             "jump",
             self.jump_bar(p, state, ctx.input.pad.mode.is_some())
@@ -1236,6 +1269,40 @@ impl Hud {
         self.level_banner(p, ctx, state);
         // Over every element, as it hangs from its icon wherever the layout put that.
         self.popped_out_list(p, ctx, windows);
+    }
+
+    /// Where the hotbars stand on screen, as last drawn: over every window and the rest of the
+    /// HUD, which do not take the pointer there. None while the HUD is being laid out.
+    #[must_use]
+    pub fn hotbar_rects(&self) -> Vec<Rect> {
+        if self.layout.editing {
+            return Vec::new();
+        }
+        self.layout
+            .outlines
+            .iter()
+            .filter(|(name, _)| HOTBAR_ELEMENTS.contains(&name.as_str()))
+            .map(|(_, r)| *r)
+            .collect()
+    }
+
+    /// Once the windows are drawn, the hotbars drawn this frame go over them: their quads and
+    /// their drops (the last drawn under the pointer takes a drop). The number of drops then
+    /// noted, from which on a drop zone covers the shortcut slots.
+    pub fn lift_hotbars(
+        &mut self,
+        list: &mut crate::draw::DrawList,
+        drops: &mut Vec<(Rect, Option<crate::ui::kit::Drop>)>,
+    ) -> usize {
+        let Some(d) = self.hotbars_drawn.take() else {
+            return 0;
+        };
+        list.lift(d.quads, d.backdrops);
+        let to = d.drops.end.min(drops.len());
+        let from = d.drops.start.min(to);
+        let lifted: Vec<_> = drops.drain(from..to).collect();
+        drops.extend(lifted);
+        drops.len()
     }
 
     /// The warnings and notices at the top of the screen: over every window, under the menus and

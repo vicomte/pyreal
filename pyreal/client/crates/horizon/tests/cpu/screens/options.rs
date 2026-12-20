@@ -947,6 +947,8 @@ fn the_controls_page_scrolls_to_its_last_row_on_a_short_screen() {
     let state = in_world();
     let mut h = options_on("Controls", &state);
     h.screen = (1280.0, 500.0);
+    // The hotbars stand over every window and would take the press on a screen this short.
+    h.ui.hud.retail_hidden.extend(["stance", "hotbars"]);
     h.frame(&state);
     let list = control(&h, "list");
     let hidden = control(&h, "Camera Speed");

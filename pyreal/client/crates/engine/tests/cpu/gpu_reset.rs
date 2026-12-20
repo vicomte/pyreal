@@ -65,3 +65,23 @@ fn diagnose_txt_names_vapour_kinds_and_switches_and_skips_other_words() {
     assert_eq!(Diagnose::parse(""), Diagnose::default());
     assert!(!Diagnose::default().left_out(u8::MAX));
 }
+
+/// Each return's line is added to the last, and a file grown large is started again.
+#[test]
+fn the_worlds_returns_are_kept_in_a_file_that_stays_small() {
+    use pyreal_engine::gpu_reset::{note_return_in, RETURNS};
+    let dir = std::env::temp_dir().join(format!("pyreal-returns-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a folder");
+    let now = std::time::SystemTime::now();
+    note_return_in(&dir, now, "one").expect("written");
+    note_return_in(&dir, now, "two").expect("written");
+    let path = dir.join(RETURNS);
+    let text = std::fs::read_to_string(&path).expect("read");
+    assert_eq!(text.lines().count(), 2);
+    assert!(text.ends_with(" two\n"));
+    std::fs::write(&path, vec![b'x'; 65 << 10]).expect("written");
+    note_return_in(&dir, now, "three").expect("written");
+    let text = std::fs::read_to_string(&path).expect("read");
+    assert!(text.lines().count() == 1 && text.ends_with(" three\n"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

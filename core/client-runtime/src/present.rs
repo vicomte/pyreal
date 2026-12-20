@@ -210,6 +210,11 @@ pub trait Presentation: std::fmt::Debug {
     /// Low-Power has drawn no world for a while: give back what drawing it holds (the world,
     /// its pools and pictures, the screen's frames). The next world drawn brings them back.
     fn rest(&mut self) {}
+    /// Low-Power is ending: load some of what [`Self::rest`] gave back, unseen. Whether more of
+    /// it is left to load, so the card stays.
+    fn come_back(&mut self, _world: Option<&crate::world_state::WorldState>) -> bool {
+        false
+    }
     /// A frame panicked with `message`: whether that was the device being lost under it (a driver
     /// reset met inside a call that cannot report one), now kept as the loss it was. The frame
     /// loop then ends as it does for any loss; any other panic goes on unwinding.

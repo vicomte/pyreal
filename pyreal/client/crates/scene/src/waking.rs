@@ -51,6 +51,10 @@ pub struct Waking {
     need: u32,
     /// Steps taken back.
     backs: u32,
+    /// The step last set back from by a frame of [`DANGER_MS`].
+    danger: Option<u8>,
+    /// The return stopped short: the step after this one is dangerous here.
+    settled: bool,
 }
 
 impl Default for Waking {
@@ -60,6 +64,8 @@ impl Default for Waking {
             easy: 0,
             need: EASY,
             backs: 0,
+            danger: None,
+            settled: false,
         }
     }
 }
@@ -89,6 +95,13 @@ impl Waking {
         s
     }
 
+    /// Whether the return stopped at a step short of the player's settings, the next one having
+    /// twice brought a frame near a driver's reset.
+    #[must_use]
+    pub const fn settled(&self) -> bool {
+        self.settled
+    }
+
     /// Takes a world frame's time, ms, the GPU's work on it included, and whether land is still
     /// being placed, whose frames say little of the whole world's.
     pub fn note(&mut self, ms: f64, loading: bool) -> Step {
@@ -102,6 +115,10 @@ impl Waking {
             // Nothing is lower than the first step, so a slow frame there asks for no more.
             if self.step == 0 {
                 return Step::Held;
+            }
+            if ms >= DANGER_MS && !loading {
+                self.settled = self.danger == Some(self.step);
+                self.danger = Some(self.step);
             }
             self.step -= 1;
             if !loading {
@@ -227,6 +244,23 @@ mod tests {
         };
         assert_eq!(w.note(1400.0, false), Step::Changed);
         assert_eq!(w.step, LAST - 1);
+    }
+
+    /// A step that twice brings a frame near a driver's reset is not tried again: the return
+    /// stays at the step before it.
+    #[test]
+    fn a_dangerous_step_is_tried_twice_only() {
+        let mut w = Waking::default();
+        let mut dangers = 0;
+        let mut frames = 0;
+        while !w.settled() {
+            let ms = if w.step == LAST { 1200.0 } else { 100.0 };
+            dangers += u32::from(ms > DANGER_MS);
+            assert_ne!(w.note(ms, false), Step::Done);
+            frames += 1;
+            assert!(frames < 200, "it never settles");
+        }
+        assert_eq!((dangers, w.step), (2, LAST - 1));
     }
 
     /// Frames drawn while land is being placed neither count towards a step nor undo the count,

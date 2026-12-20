@@ -135,6 +135,10 @@ mod imp {
             self.device.rest();
         }
 
+        fn come_back(&mut self, ws: Option<&WorldState>) -> bool {
+            self.device.come_back(ws)
+        }
+
         fn wait_idle(&mut self) -> Result<(), PresentError> {
             self.device.wait_idle();
             Ok(())

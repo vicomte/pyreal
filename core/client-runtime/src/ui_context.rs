@@ -48,6 +48,12 @@ impl<'a, S: Shell> UiContext<'a, S> {
             .map(|since| (self.app.clock.monotonic_secs() - since).max(0.0))
     }
 
+    /// Whether the player left Low-Power Mode and the world is loading behind its card.
+    #[must_use]
+    pub fn low_power_returning(&self) -> bool {
+        self.app.low_power.returning()
+    }
+
     /// Leave Low-Power Mode: the card's Leave Low-Power Mode button
     /// ([`crate::app::App::leave_low_power`]).
     pub fn leave_low_power(&mut self) {

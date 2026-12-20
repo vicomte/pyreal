@@ -43,6 +43,15 @@ impl<S: Shell> App<S> {
     /// what goes with it. Whether it shows.
     pub(super) fn low_power_use_time(&mut self) -> bool {
         let now = self.clock.monotonic_secs();
+        let (present, world) = (&mut self.present, self.world.as_ref());
+        if self
+            .low_power
+            .come_back(self.pump.state.is_active_app, now, || {
+                present.come_back(world)
+            })
+        {
+            return true;
+        }
         match self.low_power.follow(self.pump.state.is_active_app, now) {
             Some(Change::Began) => {
                 if let Some(audio) = self.audio.as_mut() {
@@ -114,6 +123,9 @@ impl<S: Shell> App<S> {
         let mut tick_ms = self.low_power.tick_ms();
         if self.travel.busy() || self.char_input.auto_run {
             tick_ms = tick_ms.min(crate::low_power::COMBAT_TICK_MS);
+        }
+        if self.low_power.returning() {
+            tick_ms = crate::low_power::LOADING_TICK_MS;
         }
         let (_, woken) = crate::platform::clock::pace_low_power_frame(
             self.pacer.as_mut(),

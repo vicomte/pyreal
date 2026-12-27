@@ -7,6 +7,10 @@ and the versions follow [Semantic Versioning](https://semver.org/). While the ve
 
 ## [Unreleased]
 
+### Changed
+
+- A frost elemental's snow takes much less of the graphics card's time close up, with Volumetric Smoke on, and looks nearly the same.
+
 ## [0.6.1] - 2026-12-27
 
 ### Added

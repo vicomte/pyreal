@@ -201,6 +201,9 @@ const SNOW_CELLS: vec2<f32> = vec2<f32>(1.1, 1.6);
 const SNOW_EROSION: f32 = 0.65;
 // How far past its ball snow's march reaches: its spread is thick enough there to cut a hard edge.
 const SNOW_CUT: f32 = 1.6;
+// How thick a ball must be along the view (`puff_worth`) to be gathered: a body has some eighty, most
+// of them too thin to see at any one pixel.
+const SNOW_FAINTEST: f32 = 0.01;
 const SNOW_WHIRL: f32 = 0.9;
 const SNOW_SINK: f32 = 0.25;
 const SNOW_GRAIN: f32 = 0.35;
@@ -698,6 +701,8 @@ var<private> puff_at: array<vec4<f32>, PUFF_NEAR>;
 var<private> puff_span: array<vec4<f32>, PUFF_NEAR>;
 var<private> puff_w: array<f32, PUFF_NEAR>;
 var<private> puff_n: u32;
+// Each one's worth (`puff_worth`), reckoned as it is gathered.
+var<private> puff_value: array<f32, PUFF_NEAR>;
 // How much larger than a metre's the body's noise is laid, and where from.
 var<private> puff_scale: f32;
 var<private> puff_from: vec3<f32>;
@@ -1038,13 +1043,16 @@ fn puff_seen(in: PuffOut) -> vec4<f32> {
                 continue;
             }
             // When full, the ball that would add least along this view gives way.
+            let worth = puff_worth(c, thick, o, bb);
+            if (kind == PUFF_SNOW && worth < SNOW_FAINTEST) {
+                continue;
+            }
             var slot = puff_n;
             if (puff_n == PUFF_NEAR) {
-                var least = puff_worth(c, thick, o, bb);
+                var least = worth;
                 for (var q = 0u; q < PUFF_NEAR; q++) {
-                    let w = puff_worth(puff_at[q], puff_span[q].x, eye - puff_at[q].xyz, dot(eye - puff_at[q].xyz, dir));
-                    if (w < least) {
-                        least = w;
+                    if (puff_value[q] < least) {
+                        least = puff_value[q];
                         slot = q;
                     }
                 }
@@ -1055,6 +1063,7 @@ fn puff_seen(in: PuffOut) -> vec4<f32> {
                 puff_n++;
             }
             puff_at[slot] = c;
+            puff_value[slot] = worth;
             puff_span[slot] = vec4<f32>(thick, sz, tin, tout);
             puff_w[slot] = strength;
             t0 = min(t0, tin);

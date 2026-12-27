@@ -3,7 +3,8 @@
 //! Such a GPU shares the computer's memory, and what the world is drawn from may have been moved
 //! out while another client was in front. Drawn whole at once, the first frames can each take most
 //! of the two seconds after which Windows resets the driver, which ends every client running. So
-//! the world comes back small and plain, and takes its next step only once its frames come easily.
+//! the world comes back plain, and takes its next step only once its frames come easily. It keeps its
+//! full size: measured on such a GPU, drawing it smaller made these frames no quicker.
 
 use crate::settings::Settings;
 
@@ -27,10 +28,9 @@ const EASY: u32 = 8;
 const MOST_EASY: u32 = 32;
 
 /// The last step, with the player's own settings: the return is over once it holds. Before it,
-/// half the size, three quarters and all of it without the costly effects, then the sun's
-/// shadows, the lamps' with ambient occlusion, and the air, smoke and mirrors; light's bounce
-/// comes with the last.
-const LAST: u8 = 6;
+/// the world without the costly effects, then the sun's shadows, the lamps' with ambient
+/// occlusion, and the air, smoke and mirrors; light's bounce comes with the last.
+const LAST: u8 = 4;
 
 /// What a frame did to the return.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,20 +75,12 @@ impl Waking {
     /// is touched.
     #[must_use]
     pub fn limit(&self, mut s: Settings) -> Settings {
-        let most = match self.step {
-            0 => Some(0.5_f32),
-            1 => Some(0.75),
-            _ => None,
-        };
-        if let Some(most) = most {
-            s.render_scale = Some(s.render_scale.map_or(most, |own| own.min(most)));
-        }
-        s.shadows &= self.step >= 3;
-        s.lamp_rays &= self.step >= 4;
-        s.ambient_occlusion &= self.step >= 4;
-        s.mirror_rays &= self.step >= 5;
-        s.smoke &= self.step >= 5;
-        if self.step < 5 {
+        s.shadows &= self.step >= 1;
+        s.lamp_rays &= self.step >= 2;
+        s.ambient_occlusion &= self.step >= 2;
+        s.mirror_rays &= self.step >= 3;
+        s.smoke &= self.step >= 3;
+        if self.step < 3 {
             s.god_rays = 0;
         }
         s.bounce &= self.step >= LAST;
@@ -174,8 +166,8 @@ mod tests {
         panic!("no step in 1000 frames");
     }
 
-    /// Easy frames bring the size back first, then the effects a few at a time, and the return
-    /// ends only once the player's own settings held.
+    /// Easy frames bring the effects back a few at a time, at the player's own size throughout,
+    /// and the return ends only once the player's own settings held.
     #[test]
     fn easy_frames_bring_the_world_back_in_steps() {
         let mut w = Waking::default();
@@ -196,8 +188,6 @@ mod tests {
         assert_eq!(
             seen,
             [
-                (Some(0.5), [false; 4]),
-                (Some(0.75), [false; 4]),
                 (Some(1.0), [false; 4]),
                 (Some(1.0), [true, false, false, false]),
                 (Some(1.0), [true, true, false, false]),
@@ -217,7 +207,7 @@ mod tests {
         }
         assert_eq!(until_step(&mut w, 50.0), (EASY, Step::Changed));
         assert_eq!(w.note(1400.0, false), Step::Changed);
-        assert_eq!(w.limit(whole()).render_scale, Some(0.5));
+        assert!(!w.limit(whole()).shadows);
         assert_eq!(until_step(&mut w, 50.0), (EASY * 2, Step::Changed));
         assert_eq!(until_step(&mut w, 50.0), (EASY, Step::Changed));
     }
@@ -230,7 +220,7 @@ mod tests {
         let mut frames = 0;
         loop {
             // Slow from the sun's shadows on.
-            let ms = if w.step >= 3 { 300.0 } else { 100.0 };
+            let ms = if w.step >= 1 { 300.0 } else { 100.0 };
             frames += 1;
             if w.note(ms, false) == Step::Done {
                 break;
@@ -277,22 +267,25 @@ mod tests {
         assert_eq!(until_step(&mut w, 20.0).0, 1);
     }
 
-    /// A player's own smaller scale and effects left off stay so, a dynamic scale is the player's
-    /// again past three quarters, and nothing that loads the land again changes.
+    /// Effects the player left off stay so, and neither the scale nor anything that loads the land
+    /// again changes.
     #[test]
     fn the_players_own_settings_are_only_ever_lowered() {
         let mut own = whole();
-        own.render_scale = Some(0.4);
         own.shadows = false;
-        let mut w = Waking::default();
-        assert_eq!(w.limit(own).render_scale, Some(0.4));
-        own.render_scale = None;
-        assert_eq!(w.limit(own).render_scale, Some(0.5));
-        for _ in 0..3 {
-            until_step(&mut w, 50.0);
+        for scale in [None, Some(0.4), Some(1.0)] {
+            own.render_scale = scale;
+            let mut w = Waking::default();
+            loop {
+                let s = w.limit(own);
+                assert_eq!((s.render_scale, s.shadows), (scale, false));
+                assert!(
+                    s.reach == own.reach && s.smoothing == own.smoothing && s.vsync == own.vsync
+                );
+                if until_step(&mut w, 50.0).1 == Step::Done {
+                    break;
+                }
+            }
         }
-        let s = w.limit(own);
-        assert_eq!((s.render_scale, s.shadows), (None, false));
-        assert!(s.reach == own.reach && s.smoothing == own.smoothing && s.vsync == own.vsync);
     }
 }

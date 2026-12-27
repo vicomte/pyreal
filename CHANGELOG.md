@@ -9,9 +9,9 @@ and the versions follow [Semantic Versioning](https://semver.org/). While the ve
 
 ### Changed
 
-- On integrated graphics, the world comes back from Low-Power Mode in steps, and first appears that way after you log in. It is drawn at half size without shadows and other costly effects at first, and gets them back a few at a time as frames come quickly enough. This makes a graphics driver reset less likely when you switch between several clients.
+- On integrated graphics, the world comes back from Low-Power Mode in steps, and first appears that way after you log in. It is drawn without shadows and other costly effects at first, and gets them back a few at a time as frames come quickly enough. This makes a graphics driver reset less likely when you switch between several clients.
 
-- Leaving Low-Power Mode after more than a minute no longer freezes Pyreal while the land loads. The card stays up and its button says Loading the World until the land and everything on it are ready.
+- On integrated graphics, leaving Low-Power Mode after more than a minute no longer freezes Pyreal while the land loads. The card stays up and its button says Loading the World until the land and everything on it are ready.
 
 ### Fixed
 

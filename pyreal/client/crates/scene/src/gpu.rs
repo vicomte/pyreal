@@ -1967,6 +1967,11 @@ impl SceneRenderer {
         self.resting
     }
 
+    /// Whether the GPU is an integrated one, which shares the computer's memory.
+    fn integrated(&self) -> bool {
+        self.gpu.adapter.get_info().device_type == wgpu::DeviceType::IntegratedGpu
+    }
+
     /// Starts the world's return in steps ([`crate::waking`]) when an integrated GPU has drawn
     /// none of it for a while, or not yet: a client may have started in Low-Power.
     fn begin_waking(&mut self) {
@@ -1974,10 +1979,7 @@ impl SceneRenderer {
             .last_scene
             .replace(std::time::Instant::now())
             .is_none_or(|t| t.elapsed() >= crate::waking::AWAY);
-        if away
-            && self.surface.is_some()
-            && self.gpu.adapter.get_info().device_type == wgpu::DeviceType::IntegratedGpu
-        {
+        if away && self.surface.is_some() && self.integrated() {
             self.waking = Some(crate::waking::Waking::default());
             tracing::info!("integrated GPU: the world comes back in steps");
             pyreal_engine::gpu_reset::note_return("comes back in steps");
@@ -2026,14 +2028,16 @@ impl SceneRenderer {
     }
 
     /// Loads some of the world a rest gave back, unseen, while Low-Power's card still covers it.
-    /// Whether more is left to load. Portal space loads what is behind it itself.
+    /// Whether more is left to load. Portal space loads what is behind it itself, and any but an
+    /// integrated GPU loads it all at once with the first world drawn, which is over sooner.
     pub fn come_back(&mut self, ws: Option<&WorldState>) -> bool {
         /// The most time spent loading behind the card; what is left then loads at once.
         const MOST: std::time::Duration = std::time::Duration::from_secs(30);
         /// The least a call counts for, so waiting on the loading threads ends too.
         const LEAST: std::time::Duration = std::time::Duration::from_millis(5);
         let covered = self.world_list || self.world_hidden || self.portal_look.is_some();
-        if ws.is_none() || self.surface.is_none() || self.bridge.is_none() || covered {
+        let drawable = ws.is_some() && self.surface.is_some() && self.bridge.is_some();
+        if !drawable || covered || !self.integrated() {
             self.coming_back = None;
             return false;
         }

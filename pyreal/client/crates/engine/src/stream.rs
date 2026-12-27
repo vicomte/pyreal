@@ -50,7 +50,7 @@ use pyreal_dat::RetailDatStore;
 use pyreal_primitives::DataId;
 
 use crate::evict::{Budget, PoolUse};
-use crate::far::FarField;
+use crate::far::{FarField, FarPipelines};
 use crate::land::LandField;
 use crate::landmarks::{Landmark, Rule};
 use crate::world::{self, Area, AssetLoader, BlockPlan, PlacedGround, Planner, Prefetch, Region};
@@ -164,6 +164,15 @@ enum Job {
     /// The ground round a block, out so far, for the picture from above.
     Above(u64, Area, Block, i32),
     Land(u64, Vec<crate::land::BlockLand>, Block, usize, Vec2, Block),
+    /// The far terrain's pipelines, on a device, with the frame's and the materials' layouts.
+    FarPipelines(
+        u64,
+        Box<(
+            crate::gpu::Gpu,
+            wgpu::BindGroupLayout,
+            wgpu::BindGroupLayout,
+        )>,
+    ),
 }
 
 enum Done {
@@ -175,6 +184,7 @@ enum Done {
     /// The same for the picture from above, with how far out it was asked for.
     Above(u64, (Block, i32), u16, Box<FarField>),
     Land(u64, Block, Box<LandField>),
+    FarPipelines(u64, Arc<FarPipelines>),
 }
 
 /// The planning threads: two queues (the square's blocks and fields first, the far trees after),
@@ -375,6 +385,10 @@ fn work(
                     Box::new(world::land_field(&refs, first, blocks, origin)),
                 )
             }
+            Job::FarPipelines(g, on) => {
+                let (gpu, frame, materials) = *on;
+                Done::FarPipelines(g, Arc::new(FarPipelines::new(&gpu, &frame, &materials)))
+            }
         };
         if tx.send(done).is_err() {
             return;
@@ -484,6 +498,12 @@ pub struct Stream {
     far_field: Option<(Block, FarField)>,
     far_asked: Option<Block>,
     far_centre: Option<Block>,
+    /// The far terrain's pipelines made ahead for a jump, and whether they are asked for and not
+    /// back: a driver may take half a second over them.
+    far_pipelines: Option<Arc<FarPipelines>>,
+    pipelines_asked: bool,
+    /// Steps of [`Self::make_ahead`] taken in this jump.
+    made_ahead: u32,
     /// The same for the picture from above ([`Self::land_above`]), each with how far out it goes.
     above_field: Option<((Block, i32), FarField)>,
     above_asked: Option<(Block, i32)>,
@@ -595,6 +615,9 @@ impl Stream {
             far_field: None,
             far_asked: None,
             far_centre: None,
+            far_pipelines: None,
+            pipelines_asked: false,
+            made_ahead: 0,
             above_field: None,
             above_asked: None,
             above_made: None,
@@ -758,6 +781,9 @@ impl Stream {
         self.far_field = None;
         self.far_asked = None;
         self.far_centre = None;
+        self.far_pipelines = None;
+        self.pipelines_asked = false;
+        self.made_ahead = 0;
         self.above_field = None;
         self.above_asked = None;
         self.above_made = None;
@@ -965,6 +991,10 @@ impl Stream {
                 Done::Land(g, c, l) if g == self.generation && self.land_asked == Some(c) => {
                     self.land = Some((c, *l));
                 }
+                Done::FarPipelines(g, p) if g == self.generation => {
+                    self.pipelines_asked = false;
+                    self.far_pipelines = Some(p);
+                }
                 _ => {}
             }
         }
@@ -1133,9 +1163,11 @@ impl Stream {
 
     /// Whether the square round `target` has far terrain to draw beside it: one come back, or
     /// the drawn one, however far it was made from (a late field is never waited on while one is
-    /// drawn).
+    /// drawn). In a jump its pipelines are waited for too.
     fn far_ready(&self, engine: &Engine) -> bool {
-        self.far <= self.radius || self.far_field.is_some() || engine.far.is_some()
+        self.far <= self.radius
+            || engine.far.is_some()
+            || (self.far_field.is_some() && !self.pipelines_asked)
     }
 
     /// The square round `centre` in render space, where the far terrain leaves the ground to the
@@ -1170,6 +1202,7 @@ impl Stream {
                     &self.region,
                     f,
                     self.first_range(),
+                    self.far_pipelines.take(),
                 );
                 self.far_centre = Some(c);
             }
@@ -1205,6 +1238,7 @@ impl Stream {
                 &self.region,
                 f,
                 first,
+                None,
             ));
             self.above_made = Some(of);
         }
@@ -1277,10 +1311,35 @@ impl Stream {
             return true;
         }
         if self.far_ready(engine) && self.land.is_some() {
+            if self.jumping() && self.make_ahead(engine, loader, target) {
+                return true;
+            }
             self.switch(engine, loader, target);
             return true;
         }
         self.step_marks(engine, loader) || self.step_trees(engine, loader)
+    }
+
+    /// The next of what a jump's switch needs that a loader new to the world has yet to make: the
+    /// far terrain's ground pictures, one a step, then the cover. Whether there was one; made in
+    /// the switch, all of it is one long frame.
+    fn make_ahead(&mut self, engine: &mut Engine, loader: &mut AssetLoader, target: Block) -> bool {
+        let grounds = if self.far > self.radius {
+            u32::try_from(crate::far::GROUND_ENTRIES).unwrap_or(0)
+        } else {
+            0
+        };
+        if self.made_ahead < grounds {
+            self.stats.step = ("far ground", target);
+            world::far_ground(engine, loader, &self.store, &self.region, self.made_ahead);
+        } else if self.made_ahead == grounds && engine.renderer.cover.is_none() {
+            self.stats.step = ("cover", target);
+            world::load_cover(engine, loader, &self.store, &self.region);
+        } else {
+            return false;
+        }
+        self.made_ahead += 1;
+        true
     }
 
     /// Asks for the wanted square's land field once every block of it is planned, so it is made
@@ -1910,6 +1969,20 @@ impl Stream {
                 ),
                 true,
             );
+            if !crate::jobs::serial_asked() {
+                self.pipelines_asked = true;
+                self.workers.ask(
+                    Job::FarPipelines(
+                        self.generation,
+                        Box::new((
+                            engine.gpu.clone(),
+                            engine.renderer.frame_layout.clone(),
+                            engine.materials.layout.clone(),
+                        )),
+                    ),
+                    true,
+                );
+            }
         }
         engine.renderer.world_origin = self.area().world_origin();
         self.jump_started = Some(Instant::now());

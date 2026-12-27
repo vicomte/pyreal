@@ -1018,3 +1018,35 @@ fn only_the_players_block_is_drawn_with_its_dungeon() {
     assert!(engine.cells.slot_of(0x0163_0100).is_none());
     assert_eq!(stream.stats.full_loads, 2);
 }
+
+/// The world come back from Low-Power's rest, with an engine and a loader that hold nothing yet:
+/// the switch to its land, which draws far terrain for the first time, is no long step.
+#[test]
+fn a_cold_world_is_switched_to_in_no_long_step() {
+    let (store, region) = setup();
+    let mut engine = super::engine();
+    let mut loader = AssetLoader::default();
+    let mut stream = Stream::new(Arc::clone(&store), Arc::clone(&region), 2, 20, &loader);
+    stream.staged = true;
+    let eye = Vec2::new(96.0, 96.0);
+    let started = std::time::Instant::now();
+    let mut switch = 0.0_f32;
+    let mut ahead = 0;
+    while !stream.settled() {
+        assert!(started.elapsed().as_secs() < 120, "the jump never landed");
+        engine.gpu.queue.submit([]);
+        stream.update(&mut engine, &mut loader, START, eye);
+        ahead += u32::from(stream.stats.last_step() == "far ground");
+        switch = switch.max(stream.stats.frame_switch_ms);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    eprintln!(
+        "the switch took {switch:.1} ms, after {ahead} frames of far grounds; the longest step {:?} {:.1} ms",
+        stream.stats.worst_step, stream.stats.worst_step_ms
+    );
+    assert_eq!(stream.centre(), Some(START));
+    assert!(engine.far.is_some(), "the far terrain is drawn");
+    assert!(ahead > 1, "the far grounds are loaded over frames: {ahead}");
+    // Made in the switch, the pictures and the pipelines took some 900 ms.
+    assert!(switch < 100.0, "the switch took {switch:.1} ms");
+}

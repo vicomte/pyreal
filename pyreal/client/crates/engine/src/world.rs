@@ -5422,6 +5422,7 @@ pub fn set_far(
     region: &Region,
     field: crate::far::FarField,
     first_range: f32,
+    pipelines: Option<Arc<crate::far::FarPipelines>>,
 ) {
     engine.far = Some(far_terrain(
         engine,
@@ -5430,11 +5431,12 @@ pub fn set_far(
         region,
         field,
         first_range,
+        pipelines,
     ));
 }
 
-/// `field` on the GPU, its finest level drawn out to `first_range` metres, with the pipelines of a
-/// far terrain already there.
+/// `field` on the GPU, its finest level drawn out to `first_range` metres, with `pipelines` made
+/// ahead, else those of a far terrain already there.
 pub fn far_terrain(
     engine: &mut Engine,
     loader: &mut AssetLoader,
@@ -5442,6 +5444,7 @@ pub fn far_terrain(
     region: &Region,
     field: crate::far::FarField,
     first_range: f32,
+    pipelines: Option<Arc<crate::far::FarPipelines>>,
 ) -> crate::far::FarTerrain {
     let material = loader.terrain_material(engine).unwrap_or(0);
     let grounds = far_grounds(engine, loader, store, region);
@@ -5453,11 +5456,13 @@ pub fn far_terrain(
         first_range,
         material,
         &grounds,
-        engine
-            .far
-            .as_ref()
-            .or(engine.above_land.as_ref())
-            .map(crate::far::FarTerrain::pipelines),
+        pipelines.or_else(|| {
+            engine
+                .far
+                .as_ref()
+                .or(engine.above_land.as_ref())
+                .map(crate::far::FarTerrain::pipelines)
+        }),
     )
 }
 
@@ -5491,7 +5496,7 @@ pub fn load_far(
         );
         field.pin_landmarks(marks, first_range);
     }
-    set_far(engine, loader, store, region, field, first_range);
+    set_far(engine, loader, store, region, field, first_range, None);
 }
 
 /// Where the far landmarks `rule` draws as models stand round block `centre`, `radius` out past
@@ -5533,32 +5538,42 @@ fn far_grounds(
     store: &RetailDatStore,
     region: &Region,
 ) -> Vec<[u32; 4]> {
-    let later = loader.later_ground(store);
     (0..u32::try_from(crate::far::GROUND_ENTRIES).unwrap_or(0))
-        .map(|t| {
-            let got = Ground {
-                loader: &mut *loader,
-                engine: &mut *engine,
-                store,
-                region,
-                later: later.as_deref(),
-            }
-            .ground(t);
-            match got {
-                Some((slot, tiling, _)) => {
-                    engine.materials.pin_texture(slot);
-                    // A layer's tiling: repeats a cell, or (below nought) metres a repeat.
-                    let per_m = if tiling >= 0.0 {
-                        tiling / CELL_SIZE
-                    } else {
-                        -1.0 / tiling
-                    };
-                    [slot, per_m.to_bits(), 0, 0]
-                }
-                None => crate::far::NO_GROUND_ENTRY,
-            }
-        })
+        .map(|t| far_ground(engine, loader, store, region, t))
         .collect()
+}
+
+/// Terrain type `terrain_type`'s entry in the far terrain's table, its picture loaded the first
+/// time and pinned.
+pub fn far_ground(
+    engine: &mut Engine,
+    loader: &mut AssetLoader,
+    store: &RetailDatStore,
+    region: &Region,
+    terrain_type: u32,
+) -> [u32; 4] {
+    let later = loader.later_ground(store);
+    let got = Ground {
+        loader,
+        engine: &mut *engine,
+        store,
+        region,
+        later: later.as_deref(),
+    }
+    .ground(terrain_type);
+    match got {
+        Some((slot, tiling, _)) => {
+            engine.materials.pin_texture(slot);
+            // A layer's tiling: repeats a cell, or (below nought) metres a repeat.
+            let per_m = if tiling >= 0.0 {
+                tiling / CELL_SIZE
+            } else {
+                -1.0 / tiling
+            };
+            [slot, per_m.to_bits(), 0, 0]
+        }
+        None => crate::far::NO_GROUND_ENTRY,
+    }
 }
 
 /// Terrain type `terrain_type`'s Classic tint for its picture `picture`, when the coloring in
